@@ -5,6 +5,7 @@
 //! aired as soon as its `next_episode_time` has passed, even before the
 //! refresh moves `last_aired_episode` on.
 
+use crate::t;
 use std::collections::BTreeMap;
 
 use jiff::Timestamp;
@@ -75,15 +76,18 @@ pub fn notification_text(state: &AppState, notices: &[Notice]) -> Option<(String
         [one] => {
             let title = state.title(one.anime_id);
             let body = if one.behind > 1 {
-                format!("{title} · {} episodes to catch up on", one.behind)
+                t!("notice-catch-up", title = title, count = one.behind)
             } else {
                 title
             };
-            Some((format!("Episode {} is out", one.episode), body))
+            Some((t!("notice-episode-out", episode = one.episode), body))
         }
         many => {
             let titles: Vec<String> = many.iter().map(|n| state.title(n.anime_id)).collect();
-            Some((format!("{} new episodes", many.len()), titles.join(", ")))
+            Some((
+                t!("notice-new-episodes", count = many.len()),
+                titles.join(", "),
+            ))
         }
     }
 }

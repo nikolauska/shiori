@@ -13,6 +13,7 @@ use gpui_component::resizable::{ResizableState, h_resizable, resizable_panel};
 use gpui_component::{
     ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
 };
+use shiori_app::t;
 use shiori_core::entry::is_in_list;
 use shiori_core::{ListStatus, ServiceId};
 
@@ -75,7 +76,7 @@ impl MainWindow {
                                 Button::new("show-folder")
                                     .small()
                                     .icon(IconName::FolderOpen)
-                                    .label("Show")
+                                    .label(t!("main-show-folder"))
                                     .on_click(move |_, _, cx| cx.open_with_system(&folder))
                             })
                             // An action keeps a notification up until it is
@@ -132,14 +133,17 @@ impl MainWindow {
         let page = release.page.clone();
         // The release page has the notes and every download, so the notice
         // only has to say what came out and point there.
-        let notification = Notification::info("See what's new and get the update.")
-            .title(format!("Shiori {} is out", release.version))
+        let notification = Notification::info(t!("main-update-detail"))
+            .title(t!(
+                "main-update-title",
+                version = release.version.to_string()
+            ))
             .action(move |_, _, _| {
                 let page = page.clone();
                 Button::new("open-release")
                     .small()
                     .icon(IconName::ExternalLink)
-                    .label("Download")
+                    .label(t!("main-download"))
                     .on_click(move |_, _, cx| cx.open_url(&page))
             });
         window.push_notification(notification, cx);
@@ -172,14 +176,14 @@ impl MainWindow {
     /// knows what they return to.
     fn back_label(&self) -> SharedString {
         match self.back.last() {
-            Some(Page::Home) => "Home".into(),
-            Some(Page::Search) => "Search".into(),
+            Some(Page::Home) => t!("home-title").into(),
+            Some(Page::Search) => t!("search-title").into(),
             Some(Page::AnimeList(Some(status))) => pages::status_label(*status).into(),
-            Some(Page::AnimeList(None)) => "List".into(),
-            Some(Page::History) => "History".into(),
-            Some(Page::Statistics) => "Statistics".into(),
-            Some(Page::Library) => "Library".into(),
-            Some(Page::Anime(_)) | None => "Back".into(),
+            Some(Page::AnimeList(None)) => t!("main-list").into(),
+            Some(Page::History) => t!("history-title").into(),
+            Some(Page::Statistics) => t!("stats-title").into(),
+            Some(Page::Library) => t!("library-title").into(),
+            Some(Page::Anime(_)) | None => t!("shortcut-back").into(),
         }
     }
 
@@ -195,7 +199,7 @@ impl MainWindow {
                         .ghost()
                         .icon(IconName::ChevronLeft)
                         .label(self.back_label())
-                        .tooltip("Back (Alt+Left)")
+                        .tooltip(t!("main-back-tip"))
                         .on_click(
                             cx.listener(|this, _, window, cx| this.go_back(&GoBack, window, cx)),
                         ),
@@ -356,7 +360,7 @@ impl MainWindow {
             files: false,
             directories: true,
             multiple: true,
-            prompt: Some("Add folder".into()),
+            prompt: Some(t!("main-add-folder").into()),
         });
         let model = self.model.clone();
         cx.spawn_in(window, async move |_, cx| {
@@ -371,11 +375,7 @@ impl MainWindow {
         window.open_alert_dialog(cx, |alert, _, _| {
             alert
                 .title(format!("Shiori {}", env!("CARGO_PKG_VERSION")))
-                .description(
-                    "An anime list manager derived from Taiga.\n\
-                     Licensed under the GNU General Public License, version 3 or later.\n\
-                     https://github.com/erengy/taiga",
-                )
+                .description(t!("main-about"))
         });
     }
 
@@ -427,9 +427,9 @@ impl MainWindow {
         // A local list has nothing to synchronize with; Synchronize
         // refreshes its anime data instead.
         let first = if local {
-            "Refresh anime data".to_owned()
+            t!("tray-refresh")
         } else {
-            format!("Synchronize with {service}")
+            t!("main-sync-with", service = service)
         };
         let menu = menu
             .item(
@@ -437,11 +437,11 @@ impl MainWindow {
                     .on_click(move |_, _, cx| m.update(cx, |model, cx| model.synchronize(cx))),
             )
             .separator()
-            .item(PopupMenuItem::new("Play next episode").on_click({
+            .item(PopupMenuItem::new(t!("shortcut-play-next")).on_click({
                 let m = model.clone();
                 move |_, _, cx| m.update(cx, |model, cx| model.play_selected_next(cx))
             }))
-            .item(PopupMenuItem::new("Play random anime").on_click({
+            .item(PopupMenuItem::new(t!("shortcut-play-random")).on_click({
                 let m = model.clone();
                 move |_, _, cx| m.update(cx, |model, cx| model.play_random_anime(cx))
             }))
@@ -450,7 +450,7 @@ impl MainWindow {
             menu
         } else {
             menu.item(
-                PopupMenuItem::new("Enable synchronization")
+                PopupMenuItem::new(t!("main-sync-enabled"))
                     .checked(sync_on)
                     .on_click(move |_, _, cx| {
                         m2.update(cx, |model, cx| {
@@ -460,7 +460,7 @@ impl MainWindow {
             )
         };
         menu.item(
-            PopupMenuItem::new("Enable detection")
+            PopupMenuItem::new(t!("tray-detection"))
                 .checked(detection_on)
                 .on_click(move |_, _, cx| {
                     m3.update(cx, |model, cx| {
@@ -471,43 +471,41 @@ impl MainWindow {
         .separator()
         .item({
             let m = model.clone();
-            PopupMenuItem::new("Scan available episodes")
+            PopupMenuItem::new(t!("menu-scan"))
                 .on_click(move |_, _, cx| m.update(cx, |model, cx| model.scan_library(cx)))
         })
         .item({
             let v = view.clone();
-            PopupMenuItem::new("Add new folder...").on_click(move |_, window, cx| {
+            PopupMenuItem::new(t!("main-add-new-folder")).on_click(move |_, window, cx| {
                 let _ = v.update(cx, |this, cx| this.add_library_folder(window, cx));
             })
         })
         .separator()
         .item(
-            PopupMenuItem::new("Export anime list as Markdown...").on_click(
-                move |_, window, cx| {
-                    let _ = v1.update(cx, |this, cx| this.export_markdown(window, cx));
-                },
-            ),
+            PopupMenuItem::new(t!("main-export-markdown")).on_click(move |_, window, cx| {
+                let _ = v1.update(cx, |this, cx| this.export_markdown(window, cx));
+            }),
         )
         .item({
             let v = view.clone();
-            PopupMenuItem::new("Export anime list as MyAnimeList XML...").on_click(
-                move |_, window, cx| {
-                    let _ = v.update(cx, |this, cx| this.export_mal_xml(window, cx));
-                },
-            )
+            PopupMenuItem::new(t!("main-export-mal")).on_click(move |_, window, cx| {
+                let _ = v.update(cx, |this, cx| this.export_mal_xml(window, cx));
+            })
         })
         .separator()
         .item(
-            PopupMenuItem::new("Settings...")
+            PopupMenuItem::new(t!("main-settings"))
                 .on_click(move |_, window, cx| pages::settings::open(&model, window, cx)),
         )
         .item(
-            PopupMenuItem::new("Keyboard shortcuts")
+            PopupMenuItem::new(t!("shortcut-shortcuts"))
                 .on_click(|_, window, cx| shortcuts::open(window, cx)),
         )
-        .item(PopupMenuItem::new("About").on_click(move |_, window, cx| {
-            let _ = v2.update(cx, |this, cx| this.about(&About, window, cx));
-        }))
+        .item(
+            PopupMenuItem::new(t!("shortcut-about")).on_click(move |_, window, cx| {
+                let _ = v2.update(cx, |this, cx| this.about(&About, window, cx));
+            }),
+        )
     }
 
     /// Looks like the search box it replaced, so it is found where search
@@ -534,7 +532,7 @@ impl MainWindow {
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .child(format!("Search {service}")),
+                    .child(t!("link-search", service = service)),
             )
             .child(div().text_xs().child("Ctrl K"))
             .on_click(
@@ -563,16 +561,16 @@ impl MainWindow {
         let local = state.is_local();
         let (who, how) = if local {
             (
-                "On this computer".to_owned(),
+                t!("main-on-this-computer"),
                 super::list_location::backed_up(self.model.read(cx).last_backup),
             )
         } else if username.is_empty() {
             (
-                "Not signed in".to_owned(),
-                format!("Add {service} in Settings"),
+                t!("main-not-signed-in"),
+                t!("main-add-service", service = service),
             )
         } else if state.signed_in {
-            (username.clone(), format!("{service} · signed in"))
+            (username.clone(), t!("main-signed-in", service = service))
         } else {
             (username.clone(), service.to_owned())
         };
@@ -649,7 +647,7 @@ impl MainWindow {
                 .small()
                 .ghost()
                 .icon(IconName::Menu)
-                .tooltip("Menu")
+                .tooltip(t!("main-menu"))
                 .dropdown_menu(move |menu, _, cx| Self::menu(model.clone(), view.clone(), menu, cx))
         };
         v_flex()
@@ -674,7 +672,7 @@ impl MainWindow {
             .child(item(
                 "home",
                 Icon::new(AppIcon::House),
-                "Home".into(),
+                t!("home-title").into(),
                 Page::Home,
                 home_badge,
                 cx,
@@ -682,7 +680,7 @@ impl MainWindow {
             .child(item(
                 "history",
                 Icon::new(AppIcon::Clock),
-                "History".into(),
+                t!("history-title").into(),
                 Page::History,
                 None,
                 cx,
@@ -690,7 +688,7 @@ impl MainWindow {
             .child(item(
                 "statistics",
                 Icon::new(AppIcon::ChartColumn),
-                "Statistics".into(),
+                t!("stats-title").into(),
                 Page::Statistics,
                 None,
                 cx,
@@ -698,7 +696,7 @@ impl MainWindow {
             .child(item(
                 "library",
                 Icon::new(IconName::Folder),
-                "Library".into(),
+                t!("library-title").into(),
                 Page::Library,
                 None,
                 cx,
@@ -711,7 +709,7 @@ impl MainWindow {
                     .text_xs()
                     .font_semibold()
                     .text_color(muted)
-                    .child("MY LIST"),
+                    .child(t!("main-my-list")),
             )
             .children(statuses)
             .child(div().flex_1())
@@ -753,7 +751,7 @@ impl MainWindow {
                             .small()
                             .ghost()
                             .icon(IconName::Settings)
-                            .tooltip("Settings")
+                            .tooltip(t!("menu-settings"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 pages::settings::open(&this.model, window, cx)
                             })),
@@ -775,9 +773,9 @@ impl MainWindow {
             theme.muted_foreground
         };
         let (dot, state) = if status.busy {
-            (theme.warning, format!("Synchronizing with {service}"))
+            (theme.warning, t!("main-synchronizing", service = service))
         } else if status.is_error {
-            (theme.danger, "Not synchronized".to_owned())
+            (theme.danger, t!("main-not-synchronized"))
         } else {
             (theme.success, service.to_string())
         };
@@ -809,8 +807,8 @@ impl MainWindow {
                     Button::new("undo")
                         .xsmall()
                         .outline()
-                        .label("Undo")
-                        .tooltip(format!("Undo: {} (Ctrl+Z)", status.text))
+                        .label(t!("main-undo"))
+                        .tooltip(t!("main-undo-tip", action = status.text.to_string()))
                         // A click means this button, wherever the focus is.
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.model.update(cx, |model, cx| model.undo(cx))
@@ -829,9 +827,9 @@ impl MainWindow {
                     .ghost()
                     .icon(IconName::RefreshCw)
                     .tooltip(if local {
-                        "Refresh anime data (Ctrl+S)".to_owned()
+                        t!("main-refresh-tip")
                     } else {
-                        format!("Synchronize with {service} (Ctrl+S)")
+                        t!("main-sync-tip", service = service)
                     })
                     .loading(status.busy)
                     .on_click(cx.listener(|this, _, window, cx| {

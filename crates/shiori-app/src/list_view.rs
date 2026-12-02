@@ -1,6 +1,7 @@
 //! Which anime the list and search pages show, and in what order. Kept
 //! apart from the views so the rules can be tested without a window.
 
+use crate::t;
 use std::cmp::Ordering;
 use std::collections::{BTreeSet, HashMap};
 
@@ -14,14 +15,14 @@ use shiori_core::{AiringStatus, Anime, AnimeId, ListEntry, ListStatus};
 
 use crate::state::AppState;
 
-pub fn status_label(status: ListStatus) -> &'static str {
+pub fn status_label(status: ListStatus) -> String {
     match status {
-        ListStatus::Watching => "Watching",
-        ListStatus::Completed => "Completed",
-        ListStatus::OnHold => "On hold",
-        ListStatus::Dropped => "Dropped",
-        ListStatus::PlanToWatch => "Plan to watch",
-        ListStatus::NotInList => "Not in list",
+        ListStatus::Watching => t!("status-watching"),
+        ListStatus::Completed => t!("status-completed"),
+        ListStatus::OnHold => t!("status-on-hold"),
+        ListStatus::Dropped => t!("status-dropped"),
+        ListStatus::PlanToWatch => t!("status-plan-to-watch"),
+        ListStatus::NotInList => t!("status-not-in-list"),
     }
 }
 
@@ -61,22 +62,22 @@ impl ListColumn {
         ListColumn::Notes,
     ];
 
-    pub fn name(self) -> &'static str {
+    pub fn name(self) -> String {
         match self {
-            ListColumn::Title => "Title",
-            ListColumn::Progress => "Progress",
-            ListColumn::Duration => "Duration",
-            ListColumn::Rewatches => "Rewatches",
-            ListColumn::Score => "Score",
-            ListColumn::Average => "Average",
-            ListColumn::Type => "Type",
-            ListColumn::Season => "Season",
-            ListColumn::Started => "Started",
-            ListColumn::Completed => "Completed",
-            ListColumn::LastUpdated => "Last updated",
-            ListColumn::Notes => "Notes",
-            ListColumn::NewEpisodes => "New episodes",
-            ListColumn::NextAiring => "Next airing",
+            ListColumn::Title => t!("column-title"),
+            ListColumn::Progress => t!("column-progress"),
+            ListColumn::Duration => t!("column-duration"),
+            ListColumn::Rewatches => t!("column-rewatches"),
+            ListColumn::Score => t!("column-score"),
+            ListColumn::Average => t!("column-average"),
+            ListColumn::Type => t!("column-type"),
+            ListColumn::Season => t!("column-season"),
+            ListColumn::Started => t!("column-started"),
+            ListColumn::Completed => t!("column-completed"),
+            ListColumn::LastUpdated => t!("column-last-updated"),
+            ListColumn::Notes => t!("column-notes"),
+            ListColumn::NewEpisodes => t!("column-new-episodes"),
+            ListColumn::NextAiring => t!("column-next-airing"),
         }
     }
 
@@ -345,12 +346,12 @@ impl Chip {
         Chip::FinishedAiring,
     ];
 
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            Chip::All => "All",
-            Chip::NewEpisodes => "New episodes",
-            Chip::Airing => "Airing",
-            Chip::FinishedAiring => "Finished airing",
+            Chip::All => t!("chip-all"),
+            Chip::NewEpisodes => t!("chip-new-episodes"),
+            Chip::Airing => t!("chip-airing"),
+            Chip::FinishedAiring => t!("chip-finished-airing"),
         }
     }
 
@@ -375,10 +376,10 @@ pub fn airing_label(time: Timestamp, now: Timestamp, tz: &TimeZone) -> String {
     let when = time.to_zoned_datetime(tz.clone());
     let days = (when.date() - now.to_zoned_datetime(tz.clone()).date()).get_days();
     match days {
-        ..0 => "aired".to_owned(),
-        0 => format!("today {}", when.strftime("%H:%M")),
-        1 => format!("tomorrow {}", when.strftime("%H:%M")),
-        n => format!("in {n} days"),
+        ..0 => t!("airing-aired"),
+        0 => t!("airing-today", time = when.strftime("%H:%M").to_string()),
+        1 => t!("airing-tomorrow", time = when.strftime("%H:%M").to_string()),
+        n => t!("airing-in-days", days = n),
     }
 }
 

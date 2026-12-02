@@ -1,6 +1,7 @@
 //! The Library page: the library folders as a tree, with what each file is
 //! recognized as (ui.md, "Library").
 
+use shiori_app::t;
 use std::collections::HashSet;
 use std::ops::Range;
 use std::path::PathBuf;
@@ -61,7 +62,7 @@ fn size_label(bytes: u64) -> String {
     if unit == 0 {
         format!("{bytes} B")
     } else {
-        format!("{value:.1} {}", UNITS[unit])
+        format!("{} {}", shiori_app::i18n::decimal(value, 1), UNITS[unit])
     }
 }
 
@@ -95,19 +96,19 @@ impl LibraryDelegate {
             1 => match self.episode(row, cx) {
                 Some(e) => match e.anime_id {
                     Some(id) => model.state().title(id),
-                    None => "Not recognized".to_owned(),
+                    None => t!("playing-not-recognized"),
                 },
                 None => String::new(),
             },
             2 => self.episode(row, cx).map(episode_label).unwrap_or_default(),
             3 => {
                 if row.folder {
-                    "Folder".to_owned()
+                    t!("library-folder")
                 } else {
                     row.path
                         .extension()
                         .map(|e| e.to_string_lossy().to_uppercase())
-                        .unwrap_or_else(|| "File".to_owned())
+                        .unwrap_or_else(|| t!("playing-file"))
                 }
             }
             4 => row.size.map(size_label).unwrap_or_default(),
@@ -127,12 +128,12 @@ impl TableDelegate for LibraryDelegate {
 
     fn column(&self, col_ix: usize, _: &App) -> Column {
         match col_ix {
-            0 => Column::new("name", "Name").width(px(420.)),
-            1 => Column::new("anime", "Anime").width(px(260.)),
-            2 => Column::new("episode", "Episode").width(px(70.)),
-            3 => Column::new("type", "Type").width(px(70.)),
-            4 => Column::new("size", "Size").width(px(90.)),
-            _ => Column::new("modified", "Last modified").width(px(140.)),
+            0 => Column::new("name", t!("library-column-name")).width(px(420.)),
+            1 => Column::new("anime", t!("library-column-anime")).width(px(260.)),
+            2 => Column::new("episode", t!("library-column-episode")).width(px(70.)),
+            3 => Column::new("type", t!("library-column-type")).width(px(70.)),
+            4 => Column::new("size", t!("library-column-size")).width(px(90.)),
+            _ => Column::new("modified", t!("library-column-modified")).width(px(140.)),
         }
     }
 
@@ -229,10 +230,11 @@ impl TableDelegate for LibraryDelegate {
                 let _ = page.update(cx, |page, cx| f(page, row.clone(), window, cx));
             }
         };
-        let mut menu = menu.item(PopupMenuItem::new("Open").on_click(call(LibraryPage::open)));
+        let mut menu =
+            menu.item(PopupMenuItem::new(t!("shortcut-open")).on_click(call(LibraryPage::open)));
         if let Some(miss) = miss {
             let model = self.model.clone();
-            menu = menu.item(PopupMenuItem::new("Episode numbering...").on_click(
+            menu = menu.item(PopupMenuItem::new(t!("library-numbering")).on_click(
                 move |_, window, cx| {
                     numbering_editor::open_for_anime(
                         &model,
@@ -246,7 +248,7 @@ impl TableDelegate for LibraryDelegate {
         }
         if unrecognized {
             let model = self.model.clone();
-            menu = menu.item(PopupMenuItem::new("Link to anime...").on_click(
+            menu = menu.item(PopupMenuItem::new(t!("library-link")).on_click(
                 move |_, window, cx| {
                     link_picker::open(&model, link_picker::Target::File(path.clone()), window, cx)
                 },
@@ -255,13 +257,13 @@ impl TableDelegate for LibraryDelegate {
         if let Some(id) = anime_id {
             let model = self.model.clone();
             menu = menu.item(
-                PopupMenuItem::new("Details")
+                PopupMenuItem::new(t!("menu-details"))
                     .on_click(move |_, window, cx| inspector::open(&model, id, window, cx)),
             );
         }
         menu.separator()
-            .item(PopupMenuItem::new("Rename...").on_click(call(LibraryPage::rename)))
-            .item(PopupMenuItem::new("Delete...").on_click(call(LibraryPage::delete)))
+            .item(PopupMenuItem::new(t!("library-rename")).on_click(call(LibraryPage::rename)))
+            .item(PopupMenuItem::new(t!("library-delete")).on_click(call(LibraryPage::delete)))
     }
 
     fn render_empty(
@@ -271,12 +273,12 @@ impl TableDelegate for LibraryDelegate {
     ) -> impl IntoElement {
         let model = self.model.read(cx);
         if model.library.scanning {
-            widgets::empty_state(IconName::RefreshCw, "Reading the folders...", "", None, cx)
+            widgets::empty_state(IconName::RefreshCw, t!("library-reading"), "", None, cx)
         } else {
             widgets::empty_state(
                 IconName::Folder,
-                "Nothing here",
-                "The library folders are empty.",
+                t!("library-nothing"),
+                t!("library-nothing-line"),
                 None,
                 cx,
             )
@@ -437,7 +439,7 @@ impl LibraryPage {
     fn rename(&mut self, row: Row, window: &mut Window, cx: &mut Context<Self>) {
         let model = self.model.clone();
         actions::prompt(
-            "Rename",
+            t!("shortcut-rename"),
             row.name.clone(),
             window,
             cx,
@@ -450,9 +452,9 @@ impl LibraryPage {
     fn delete(&mut self, row: Row, window: &mut Window, cx: &mut Context<Self>) {
         let model = self.model.clone();
         actions::confirm(
-            format!("Move {} to the trash?", row.name),
+            t!("library-trash-title", name = &row.name),
             String::new(),
-            "Move to trash",
+            t!("shortcut-trash"),
             actions::Risk::Danger,
             window,
             cx,
@@ -488,7 +490,7 @@ impl LibraryPage {
             files: false,
             directories: true,
             multiple: true,
-            prompt: Some("Add folder".into()),
+            prompt: Some(t!("main-add-folder").into()),
         });
         let model = self.model.clone();
         cx.spawn_in(window, async move |_, cx| {
@@ -552,7 +554,7 @@ impl LibraryPage {
                         let model = self.model.clone();
                         Button::new(("numbering", ix))
                             .small()
-                            .label("Numbering...")
+                            .label(t!("library-numbering-button"))
                             .on_click(move |_, window, cx| {
                                 numbering_editor::open_for_anime(
                                     &model,
@@ -566,7 +568,7 @@ impl LibraryPage {
                     None => Button::new(("match", ix))
                         .small()
                         .icon(AppIcon::Link2)
-                        .label("Match...")
+                        .label(t!("library-match"))
                         .on_click(move |_, window, cx| {
                             link_picker::open(
                                 &link_model,
@@ -604,10 +606,9 @@ impl LibraryPage {
                 let count = group.files.len();
                 let episodes = group.episodes_label();
                 let detail = match (episodes.is_empty(), count) {
-                    (true, 1) => "1 file".to_owned(),
-                    (true, n) => format!("{n} files"),
-                    (false, 1) => format!("Ep {episodes}"),
-                    (false, n) => format!("Ep {episodes} · {n} files"),
+                    (true, n) => t!("library-files", count = n),
+                    (false, 1) => t!("library-ep", episodes = &episodes),
+                    (false, n) => t!("library-ep-files", episodes = &episodes, count = n),
                 };
                 row.id(("anime", g))
                     .cursor_pointer()
@@ -654,8 +655,10 @@ impl LibraryPage {
                     return div().into_any_element();
                 };
                 let episode = match file.episodes {
-                    Some((first, last)) if last > first => format!("Ep {first}-{last}"),
-                    Some((first, _)) => format!("Ep {first}"),
+                    Some((first, last)) if last > first => {
+                        t!("library-ep", episodes = format!("{first}-{last}"))
+                    }
+                    Some((first, _)) => t!("library-ep", episodes = first.to_string()),
                     None => String::new(),
                 };
                 let path = file.path.clone();
@@ -685,7 +688,7 @@ impl LibraryPage {
                             .ghost()
                             .small()
                             .icon(IconName::Play)
-                            .tooltip("Open")
+                            .tooltip(t!("shortcut-open"))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.model
                                     .update(cx, |model, cx| model.open_file(&path, cx));
@@ -701,12 +704,12 @@ impl LibraryPage {
         if items.is_empty() {
             let scanning = self.model.read(cx).library.scanning;
             return if scanning {
-                widgets::empty_state(IconName::RefreshCw, "Reading the folders...", "", None, cx)
+                widgets::empty_state(IconName::RefreshCw, t!("library-reading"), "", None, cx)
             } else {
                 widgets::empty_state(
                     IconName::Folder,
-                    "No videos found",
-                    "The library folders have no video files Shiori can read.",
+                    t!("library-no-videos"),
+                    t!("library-no-videos-line"),
                     None,
                     cx,
                 )
@@ -764,17 +767,17 @@ impl Render for LibraryPage {
         let add = Button::new("add-folder")
             .small()
             .icon(IconName::Plus)
-            .label("Add folder...")
+            .label(t!("library-add-folder"))
             .on_click(cx.listener(|this, _, window, cx| this.add_folder(window, cx)));
         if no_folders {
             return v_flex()
                 .size_full()
                 .p_3()
-                .child(div().text_lg().child("Library"))
+                .child(div().text_lg().child(t!("library-title")))
                 .child(widgets::empty_state(
                     IconName::Folder,
-                    "No folders yet",
-                    "Add the folders where you keep anime.",
+                    t!("library-no-folders-title"),
+                    t!("library-no-folders-line"),
                     Some(add.primary().into_any_element()),
                     cx,
                 ));
@@ -788,9 +791,9 @@ impl Render for LibraryPage {
                         .child(widgets::progress_bar(known as f32 / files as f32, cx)),
                 )
                 .child(div().text_xs().text_color(muted).child(if scanning {
-                    format!("{known} of {files} matched so far")
+                    t!("library-matched-so-far", known = known, files = files)
                 } else {
-                    format!("{known} of {files} matched")
+                    t!("library-matched", known = known, files = files)
                 }))
         });
         let need = self.unmatched.len();
@@ -806,7 +809,7 @@ impl Render for LibraryPage {
                 .text_color(warning)
                 .bg(warning.opacity(if self.only_unmatched { 0.25 } else { 0.12 }))
                 .child(Icon::new(IconName::TriangleAlert).xsmall())
-                .child(format!("{need} need a match"))
+                .child(t!("library-need-match", count = need))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.only_unmatched = !this.only_unmatched;
                     cx.notify();
@@ -818,13 +821,13 @@ impl Render for LibraryPage {
             .child(
                 Button::new("by-anime")
                     .icon(AppIcon::LayoutList)
-                    .tooltip("By anime")
+                    .tooltip(t!("library-by-anime"))
                     .selected(self.view == View::ByAnime),
             )
             .child(
                 Button::new("files")
                     .icon(IconName::Folder)
-                    .tooltip("Files")
+                    .tooltip(t!("library-files-view"))
                     .selected(self.view == View::Files),
             )
             .on_click(cx.listener(|this, clicked: &Vec<usize>, _, cx| {
@@ -839,7 +842,7 @@ impl Render for LibraryPage {
             .ghost()
             .small()
             .icon(IconName::RefreshCw)
-            .tooltip("Scan the folders again")
+            .tooltip(t!("library-rescan"))
             .loading(scanning)
             .disabled(scanning)
             .on_click(cx.listener(|this, _, _, cx| {
@@ -860,7 +863,7 @@ impl Render for LibraryPage {
             .child(
                 h_flex()
                     .gap_3()
-                    .child(div().text_lg().child("Library"))
+                    .child(div().text_lg().child(t!("library-title")))
                     .children(progress)
                     .children(need_chip)
                     .child(div().flex_1())

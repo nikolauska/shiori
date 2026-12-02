@@ -1,6 +1,7 @@
 //! The actions offered on the selected anime through the context menu. Each
 //! edit builds a changed entry and saves it through the model.
 
+use shiori_app::t;
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -121,13 +122,13 @@ pub fn context_menu(
     let current_score = current(|e| e.score);
     let current_status = current(|e| e.status as u8);
 
-    let item = |label: &str, f: Rc<Handler>| {
-        PopupMenuItem::new(label.to_owned()).on_click(move |_, window, cx| f(window, cx))
+    let item = |label: String, f: Rc<Handler>| {
+        PopupMenuItem::new(label).on_click(move |_, window, cx| f(window, cx))
     };
     let m = model.clone();
 
     let menu = menu.item(item(
-        "Details",
+        t!("menu-details"),
         Rc::new({
             let m = m.clone();
             move |window, cx| inspector::open(&m, id, window, cx)
@@ -142,7 +143,7 @@ pub fn context_menu(
     };
     let menu = if now_playing {
         menu.item(item(
-            "Set as now playing",
+            t!("menu-set-now-playing"),
             Rc::new({
                 let m = m.clone();
                 move |_, cx| m.update(cx, |model, cx| model.set_now_playing(id, cx))
@@ -153,11 +154,11 @@ pub fn context_menu(
     };
     let mut menu = menu
         .item(PopupMenuItem::submenu(
-            "Play",
+            t!("menu-play"),
             play_menu(model, id, window, cx),
         ))
         .item(item(
-            "Open folder",
+            t!("menu-open-folder"),
             Rc::new({
                 let m = m.clone();
                 move |_, cx| m.update(cx, |model, cx| model.open_anime_folder(id, cx))
@@ -165,17 +166,17 @@ pub fn context_menu(
         ))
         .separator()
         .item(item(
-            "Links",
+            t!("menu-links"),
             Rc::new(move |_, cx| cx.open_url(&anime_page_url(catalog, id))),
         ))
         .item(PopupMenuItem::submenu(
-            "Search",
+            t!("menu-search"),
             PopupMenu::build(window, cx, {
                 let title = titles[0].clone();
                 move |sub, _, _| {
                     let title = title.clone();
                     sub.item(
-                        PopupMenuItem::new("Torrents and other links")
+                        PopupMenuItem::new(t!("menu-torrents"))
                             .on_click(move |_, _, cx| cx.open_url(&web_search_url(&title))),
                     )
                 }
@@ -195,10 +196,10 @@ pub fn context_menu(
                 let ids = not_in_list.clone();
                 sub = sub.item(PopupMenuItem::new(format::status_label(status)).on_click(
                     move |_, _, cx| {
-                        let label = format!(
-                            "Added {} anime to {}",
-                            ids.len(),
-                            format::status_label(status)
+                        let label = t!(
+                            "undo-added-many",
+                            count = ids.len(),
+                            status = format::status_label(status)
                         );
                         edit_all(&m, &ids, &label, cx, |e, _| e.status = status)
                     },
@@ -208,93 +209,93 @@ pub fn context_menu(
         });
         menu = menu
             .separator()
-            .item(PopupMenuItem::submenu("Add to list", add));
+            .item(PopupMenuItem::submenu(t!("menu-add-to-list"), add));
     }
     if !in_list.is_empty() {
         let m2 = m.clone();
         let ids = in_list.clone();
-        let edit_menu =
-            PopupMenu::build(window, cx, move |mut sub, window, cx| {
-                let m = m2.clone();
-                if single {
-                    let watched = entry.as_ref().map_or(0, |e| e.watched_episodes);
-                    sub = sub.item(PopupMenuItem::new("Episode...").on_click({
+        let edit_menu = PopupMenu::build(window, cx, move |mut sub, window, cx| {
+            let m = m2.clone();
+            if single {
+                let watched = entry.as_ref().map_or(0, |e| e.watched_episodes);
+                sub = sub.item(PopupMenuItem::new(t!("menu-episode")).on_click({
+                    let m = m.clone();
+                    move |_, window, cx| ask_episode(&m, id, watched, episodes, window, cx)
+                }));
+            }
+
+            let score = PopupMenu::build(window, cx, {
+                let m = m.clone();
+                let ratings = ratings.clone();
+                let ids = ids.clone();
+                move |mut sub, _, _| {
+                    for rating in &ratings {
                         let m = m.clone();
-                        move |_, window, cx| ask_episode(&m, id, watched, episodes, window, cx)
-                    }));
+                        let ids = ids.clone();
+                        let value = rating.value;
+                        sub = sub.item(
+                            PopupMenuItem::new(rating.label.clone())
+                                .checked(Some(value) == current_score)
+                                .on_click(move |_, _, cx| {
+                                    let label = t!("undo-scored-many", count = ids.len());
+                                    edit_all(&m, &ids, &label, cx, |e, _| e.score = value)
+                                }),
+                        );
+                    }
+                    sub
                 }
+            });
+            sub = sub.item(PopupMenuItem::submenu(t!("menu-score"), score));
 
-                let score = PopupMenu::build(window, cx, {
-                    let m = m.clone();
-                    let ratings = ratings.clone();
-                    let ids = ids.clone();
-                    move |mut sub, _, _| {
-                        for rating in &ratings {
-                            let m = m.clone();
-                            let ids = ids.clone();
-                            let value = rating.value;
-                            sub = sub.item(
-                                PopupMenuItem::new(rating.label.clone())
-                                    .checked(Some(value) == current_score)
-                                    .on_click(move |_, _, cx| {
-                                        let label = format!("Scored {} anime", ids.len());
-                                        edit_all(&m, &ids, &label, cx, |e, _| e.score = value)
-                                    }),
-                            );
-                        }
-                        sub
+            let status = PopupMenu::build(window, cx, {
+                let m = m.clone();
+                let ids = ids.clone();
+                move |mut sub, _, _| {
+                    for status in ListStatus::SHOWN {
+                        let m = m.clone();
+                        let ids = ids.clone();
+                        sub = sub.item(
+                            PopupMenuItem::new(format::status_label(status))
+                                .checked(Some(status as u8) == current_status)
+                                .on_click(move |_, _, cx| {
+                                    let label = t!(
+                                        "undo-moved-many",
+                                        count = ids.len(),
+                                        status = format::status_label(status)
+                                    );
+                                    edit_all(&m, &ids, &label, cx, |e, _| e.status = status)
+                                }),
+                        );
                     }
-                });
-                sub = sub.item(PopupMenuItem::submenu("Score", score));
-
-                let status = PopupMenu::build(window, cx, {
-                    let m = m.clone();
-                    let ids = ids.clone();
-                    move |mut sub, _, _| {
-                        for status in ListStatus::SHOWN {
-                            let m = m.clone();
-                            let ids = ids.clone();
-                            sub = sub.item(
-                                PopupMenuItem::new(format::status_label(status))
-                                    .checked(Some(status as u8) == current_status)
-                                    .on_click(move |_, _, cx| {
-                                        let label = format!(
-                                            "Moved {} anime to {}",
-                                            ids.len(),
-                                            format::status_label(status)
-                                        );
-                                        edit_all(&m, &ids, &label, cx, |e, _| e.status = status)
-                                    }),
-                            );
-                        }
-                        sub
-                    }
-                });
-                sub = sub.item(PopupMenuItem::submenu("Status", status));
-                sub = sub.item(PopupMenuItem::submenu(
-                    "Date started",
-                    date_menu(&m, ids.clone(), false, window, cx),
-                ));
-                sub = sub.item(PopupMenuItem::submenu(
-                    "Date completed",
-                    date_menu(&m, ids.clone(), true, window, cx),
-                ));
-                if single {
-                    let notes = entry.as_ref().map(|e| e.notes.clone()).unwrap_or_default();
-                    sub = sub.item(PopupMenuItem::new("Notes...").on_click(
+                    sub
+                }
+            });
+            sub = sub.item(PopupMenuItem::submenu(t!("menu-status"), status));
+            sub = sub.item(PopupMenuItem::submenu(
+                t!("menu-date-started"),
+                date_menu(&m, ids.clone(), false, window, cx),
+            ));
+            sub = sub.item(PopupMenuItem::submenu(
+                t!("menu-date-completed"),
+                date_menu(&m, ids.clone(), true, window, cx),
+            ));
+            if single {
+                let notes = entry.as_ref().map(|e| e.notes.clone()).unwrap_or_default();
+                sub =
+                    sub.item(PopupMenuItem::new(t!("menu-notes")).on_click(
                         move |_, window, cx| ask_notes(&m, id, notes.clone(), window, cx),
                     ));
-                }
-                sub
-            });
+            }
+            sub
+        });
         let m = m.clone();
         let remove_ids = in_list.clone();
         let remove_titles = titles.join("\n");
         menu = menu
             .separator()
-            .item(PopupMenuItem::submenu("Edit", edit_menu))
+            .item(PopupMenuItem::submenu(t!("menu-edit"), edit_menu))
             .item(item(
-                "Remove...",
+                t!("menu-remove"),
                 Rc::new(move |window, cx| {
                     confirm_remove(&m, remove_ids.clone(), &remove_titles, window, cx)
                 }),
@@ -307,16 +308,18 @@ pub fn context_menu(
     menu = menu
         .separator()
         .item(PopupMenuItem::submenu(
-            "Copy",
+            t!("menu-copy"),
             PopupMenu::build(window, cx, move |sub, _, _| {
                 let copied = copied.clone();
-                sub.item(PopupMenuItem::new("Title").on_click(move |_, _, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()))
-                }))
+                sub.item(
+                    PopupMenuItem::new(t!("menu-copy-title")).on_click(move |_, _, cx| {
+                        cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()))
+                    }),
+                )
             }),
         ))
         .item(item(
-            "Refresh",
+            t!("menu-refresh"),
             Rc::new(move |_, cx| {
                 m.update(cx, |model, cx| {
                     for &id in &refresh_ids {
@@ -326,7 +329,9 @@ pub fn context_menu(
             }),
         ));
     if let Some(invert) = invert {
-        menu = menu.separator().item(item("Invert selection", invert));
+        menu = menu
+            .separator()
+            .item(item(t!("menu-invert-selection"), invert));
     }
     menu
 }
@@ -355,31 +360,32 @@ fn play_menu(
             }
         };
         let mut sub = sub.item(
-            PopupMenuItem::new(format!("Next episode (#{next})")).on_click(play(PlayChoice::Next)),
+            PopupMenuItem::new(t!("menu-next-episode", episode = next))
+                .on_click(play(PlayChoice::Next)),
         );
         if let Some(last) = last {
             sub = sub.item(
-                PopupMenuItem::new(format!("Last episode (#{last})"))
+                PopupMenuItem::new(t!("menu-last-episode", episode = last))
                     .on_click(play(PlayChoice::Last)),
             );
         }
         if random {
-            sub = sub.item(PopupMenuItem::new("Random episode").on_click(play(PlayChoice::Random)));
+            sub = sub.item(
+                PopupMenuItem::new(t!("menu-random-episode")).on_click(play(PlayChoice::Random)),
+            );
         }
         let m = model.clone();
         sub = sub.item(
-            PopupMenuItem::new("Episode...")
+            PopupMenuItem::new(t!("menu-episode"))
                 .on_click(move |_, window, cx| ask_play_episode(&m, id, next, count, window, cx)),
         );
         if rewatch {
             let m = model.clone();
             sub =
                 sub.separator()
-                    .item(
-                        PopupMenuItem::new("Start new rewatch").on_click(move |_, _, cx| {
-                            m.update(cx, |model, cx| model.start_rewatch(id, cx))
-                        }),
-                    );
+                    .item(PopupMenuItem::new(t!("menu-start-rewatch")).on_click(
+                        move |_, _, cx| m.update(cx, |model, cx| model.start_rewatch(id, cx)),
+                    ));
         }
         sub
     })
@@ -396,7 +402,7 @@ fn ask_play_episode(
     let model = model.clone();
     let max = count.filter(|&c| c > 0).unwrap_or(MAX_EPISODE_COUNT);
     prompt(
-        "Play episode",
+        t!("menu-play-episode"),
         next.to_string(),
         window,
         cx,
@@ -406,7 +412,7 @@ fn ask_play_episode(
                 true
             }
             _ => {
-                window.push_notification(format!("Enter a number from 1 to {max}."), cx);
+                window.push_notification(t!("prompt-number-from-1", max = max), cx);
                 false
             }
         },
@@ -422,9 +428,9 @@ fn date_menu(
 ) -> Entity<PopupMenu> {
     let model = model.clone();
     let airing_label = if completed {
-        "Set to date finished airing"
+        t!("menu-set-finished-airing")
     } else {
-        "Set to date started airing"
+        t!("menu-set-started-airing")
     };
     PopupMenu::build(window, cx, move |sub, _, _| {
         // Which date to set, worked out per entry.
@@ -432,7 +438,7 @@ fn date_menu(
             let model = model.clone();
             let ids = ids.clone();
             move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut App| {
-                let label = format!("Changed the dates of {} anime", ids.len());
+                let label = t!("undo-dates-many", count = ids.len());
                 edit_all(&model, &ids, &label, cx, |e, anime| {
                     let date = pick(e, anime);
                     if completed {
@@ -448,10 +454,10 @@ fn date_menu(
         } else {
             set(|_, anime| anime.map(|a| a.date_started).unwrap_or_default())
         };
-        sub.item(PopupMenuItem::new("Clear").on_click(set(|_, _| FuzzyDate::default())))
+        sub.item(PopupMenuItem::new(t!("menu-clear")).on_click(set(|_, _| FuzzyDate::default())))
             .item(PopupMenuItem::new(airing_label).on_click(airing))
             .item(
-                PopupMenuItem::new("Set to last updated").on_click(set(|e, _| {
+                PopupMenuItem::new(t!("menu-set-last-updated")).on_click(set(|e, _| {
                     FuzzyDate::from(
                         e.last_updated
                             .to_zoned_datetime(jiff::tz::TimeZone::system())
@@ -464,12 +470,13 @@ fn date_menu(
 
 /// A one-line text prompt with OK and Cancel.
 pub(crate) fn prompt(
-    title: &'static str,
+    title: impl Into<SharedString>,
     value: String,
     window: &mut Window,
     cx: &mut App,
     on_ok: impl Fn(String, &mut Window, &mut App) -> bool + 'static,
 ) {
+    let title = title.into();
     let input = cx.new(|cx| InputState::new(window, cx).default_value(value));
     let first = Cell::new(true);
     let on_ok = Rc::new(on_ok);
@@ -479,27 +486,27 @@ pub(crate) fn prompt(
         }
         let input_ok = input.clone();
         let on_ok = on_ok.clone();
-        dialog.title(title).child(Input::new(&input)).footer(
-            h_flex()
-                .gap_2()
-                .justify_end()
-                .child(
-                    Button::new("cancel")
-                        .label("Cancel")
-                        .on_click(|_, window, cx| window.close_dialog(cx)),
-                )
-                .child(
-                    Button::new("ok")
-                        .primary()
-                        .label("OK")
-                        .on_click(move |_, window, cx| {
+        dialog
+            .title(title.clone())
+            .child(Input::new(&input))
+            .footer(
+                h_flex()
+                    .gap_2()
+                    .justify_end()
+                    .child(
+                        Button::new("cancel")
+                            .label(t!("menu-cancel"))
+                            .on_click(|_, window, cx| window.close_dialog(cx)),
+                    )
+                    .child(Button::new("ok").primary().label(t!("menu-ok")).on_click(
+                        move |_, window, cx| {
                             let text = input_ok.read(cx).value().to_string();
                             if on_ok(text, window, cx) {
                                 window.close_dialog(cx);
                             }
-                        }),
-                ),
-        )
+                        },
+                    )),
+            )
     });
 }
 
@@ -514,7 +521,7 @@ fn ask_episode(
     let model = model.clone();
     let max = count.unwrap_or(MAX_EPISODE_COUNT);
     prompt(
-        "Episodes watched",
+        t!("menu-episodes-watched"),
         watched.to_string(),
         window,
         cx,
@@ -526,7 +533,7 @@ fn ask_episode(
                 }
                 // Keep the dialog open so the number can be fixed.
                 _ => {
-                    window.push_notification(format!("Enter a number from 0 to {max}."), cx);
+                    window.push_notification(t!("prompt-number-from-0", max = max), cx);
                     false
                 }
             }
@@ -536,10 +543,16 @@ fn ask_episode(
 
 fn ask_notes(model: &Entity<Model>, id: AnimeId, notes: String, window: &mut Window, cx: &mut App) {
     let model = model.clone();
-    prompt("Notes", notes, window, cx, move |text, _, cx| {
-        edit(&model, id, cx, |e| e.notes = text.trim().to_owned());
-        true
-    });
+    prompt(
+        t!("menu-notes-title"),
+        notes,
+        window,
+        cx,
+        move |text, _, cx| {
+            edit(&model, id, cx, |e| e.notes = text.trim().to_owned());
+            true
+        },
+    );
 }
 
 /// Asks before removing anime from the list. Their posters show which
@@ -553,8 +566,11 @@ pub(super) fn confirm_remove(
 ) {
     const SHOWN: usize = 6;
     let (title, ok) = match ids.len() {
-        1 => (format!("Remove {titles}?"), "Remove".to_owned()),
-        n => (format!("Remove {n} anime?"), format!("Remove {n}")),
+        1 => (t!("remove-one-title", title = titles), t!("remove-one")),
+        n => (
+            t!("remove-many-title", count = n),
+            t!("remove-many", count = n),
+        ),
     };
     let on_ok = {
         let model = model.clone();
@@ -563,7 +579,7 @@ pub(super) fn confirm_remove(
             model.update(cx, |model, cx| {
                 let grouped = ids.len() > 1;
                 if grouped {
-                    model.begin_undo_group(format!("Removed {} anime from the list", ids.len()));
+                    model.begin_undo_group(t!("undo-removed-many", count = ids.len()));
                 }
                 for &id in &ids {
                     model.remove_entry(id, cx);
@@ -624,13 +640,14 @@ pub enum Risk {
 pub fn confirm(
     title: impl Into<SharedString>,
     description: String,
-    ok: &'static str,
+    ok: impl Into<SharedString>,
     risk: Risk,
     window: &mut Window,
     cx: &mut App,
     on_ok: impl Fn(&mut App) + 'static,
 ) {
     let title = title.into();
+    let ok = ok.into();
     let on_ok = Rc::new(on_ok);
     window.open_alert_dialog(cx, move |alert, _, _| {
         let on_ok = on_ok.clone();
@@ -640,7 +657,8 @@ pub fn confirm(
             .when(!description.is_empty(), |alert| {
                 alert.description(description.clone())
             })
-            .ok_text(ok)
+            .ok_text(ok.clone())
+            .cancel_text(t!("menu-cancel"))
             .ok_variant(if risk == Risk::Danger {
                 ButtonVariant::Danger
             } else {

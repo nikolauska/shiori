@@ -47,6 +47,8 @@ pub struct ProxySettings {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
     pub color_scheme: ColorScheme,
+    /// The UI language's code, such as "fi"; `None` follows the system.
+    pub language: Option<String>,
     /// Look for a newer Shiori release on GitHub and say when there is one.
     pub check_for_updates: bool,
     /// A desktop notification when an episode of a Watching anime airs.
@@ -80,6 +82,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             color_scheme: ColorScheme::System,
+            language: None,
             check_for_updates: true,
             notify_new_episodes: true,
             service: ServiceId::AniList,
@@ -164,6 +167,9 @@ fn read(doc: &DocumentMut) -> Settings {
             Some("dark") => ColorScheme::Dark,
             _ => d.color_scheme,
         },
+        language: str_at("app.language")
+            .filter(|code| !code.is_empty() && *code != "system")
+            .map(str::to_owned),
         check_for_updates: bool_at("app.checkForUpdates", d.check_for_updates),
         notify_new_episodes: bool_at("app.notifyNewEpisodes", d.notify_new_episodes),
         service: match str_at("sync.service") {
@@ -235,6 +241,10 @@ fn write(doc: &mut DocumentMut, s: &Settings) {
             }
             .into(),
         ),
+    );
+    set(
+        "app.language",
+        Some(s.language.as_deref().unwrap_or("system").into()),
     );
     set("app.checkForUpdates", Some(s.check_for_updates.into()));
     set("app.notifyNewEpisodes", Some(s.notify_new_episodes.into()));
@@ -381,6 +391,7 @@ mod tests {
     fn every_key_changed() -> Settings {
         Settings {
             color_scheme: ColorScheme::Dark,
+            language: Some("fi".into()),
             check_for_updates: false,
             notify_new_episodes: false,
             service: ServiceId::Kitsu,

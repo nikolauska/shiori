@@ -7,6 +7,7 @@ pub mod detection;
 pub mod episode_notices;
 pub mod export;
 pub mod home;
+pub mod i18n;
 pub mod import;
 pub mod list_view;
 pub mod mal_xml;

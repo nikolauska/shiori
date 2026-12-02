@@ -5,6 +5,7 @@
 //! loop on Linux, which gets a thread of its own here. Clicks come back as
 //! `TrayCommand`s on a channel that the main thread reads.
 
+use shiori_app::t;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
@@ -26,11 +27,11 @@ const EXIT: &str = "exit";
 
 /// A local list has nothing to synchronize; the same item refreshes its
 /// anime data.
-fn sync_label(local: bool) -> &'static str {
+fn sync_label(local: bool) -> String {
     if local {
-        "Refresh anime data"
+        t!("tray-refresh")
     } else {
-        "Synchronize"
+        t!("tray-synchronize")
     }
 }
 
@@ -58,12 +59,18 @@ fn build(detection_enabled: bool, local: bool) -> Result<(TrayIcon, MenuItem), S
     let menu = Menu::new();
     let sync = MenuItem::with_id(SYNCHRONIZE, sync_label(local), true, None);
     menu.append_items(&[
-        &MenuItem::with_id(SHOW, "Open Shiori", true, None),
+        &MenuItem::with_id(SHOW, t!("tray-open"), true, None),
         &sync,
-        &CheckMenuItem::with_id(DETECTION, "Enable detection", true, detection_enabled, None),
-        &MenuItem::with_id(SETTINGS, "Settings", true, None),
+        &CheckMenuItem::with_id(
+            DETECTION,
+            t!("tray-detection"),
+            true,
+            detection_enabled,
+            None,
+        ),
+        &MenuItem::with_id(SETTINGS, t!("tray-settings"), true, None),
         &PredefinedMenuItem::separator(),
-        &MenuItem::with_id(EXIT, "Exit", true, None),
+        &MenuItem::with_id(EXIT, t!("tray-exit"), true, None),
     ])
     .map_err(|e| e.to_string())?;
     TrayIconBuilder::new()

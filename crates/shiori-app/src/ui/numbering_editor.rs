@@ -12,6 +12,7 @@ use gpui_component::{
     ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
     v_flex,
 };
+use shiori_app::t;
 use shiori_core::AnimeId;
 use shiori_core::recognition::{NumberingSequence, SequenceEntry, continuous};
 
@@ -35,7 +36,7 @@ pub fn open(
         cx.new(|cx| NumberingEditor::new(model.clone(), draft, preview, for_playing, window, cx));
     window.open_dialog(cx, move |dialog, _, _| {
         dialog
-            .title(format!("{title} · Episode numbering"))
+            .title(t!("numbering-title", title = &title))
             .w(px(720.))
             .child(editor.clone())
     });
@@ -223,7 +224,7 @@ impl NumberingEditor {
                         editor.loading = false;
                         editor.problem = error.map(|e| {
                             tracing::warn!("Could not load related anime: {e}");
-                            "Couldn't load seasons".into()
+                            t!("numbering-load-failed").into()
                         });
                         editor.pending_chain = Some(order);
                         cx.notify();
@@ -269,9 +270,9 @@ impl NumberingEditor {
             let number =
                 |input: &Entity<InputState>| input.read(cx).value().trim().parse::<u32>().ok();
             let (Some(first), Some(last)) = (number(&row.first), number(&row.last)) else {
-                return Err(format!(
-                    "{}: enter the first and last release numbers as whole numbers.",
-                    self.model.read(cx).state().title(row.anime)
+                return Err(t!(
+                    "numbering-bad-range",
+                    title = self.model.read(cx).state().title(row.anime)
                 ));
             };
             entries.push(SequenceEntry {
@@ -292,7 +293,7 @@ impl NumberingEditor {
                 |id| state.anime.get(&id).and_then(|a| a.episode_count),
                 &state.numbering,
             )
-            .map_err(|e| e.message(|id| state.title(id)))?;
+            .map_err(|e| state.numbering_message(&e))?;
         Ok(sequence)
     }
 
@@ -323,9 +324,9 @@ impl NumberingEditor {
             }
         }
         self.problem = unknown.map(|id| {
-            format!(
-                "{}'s episode count is unknown. Enter its last release number by hand.",
-                self.model.read(cx).state().title(id)
+            t!(
+                "numbering-unknown-count",
+                title = self.model.read(cx).state().title(id)
             )
             .into()
         });
@@ -344,7 +345,7 @@ impl NumberingEditor {
             Err(error) => {
                 // The previous numbering is untouched; keep the draft open so
                 // nothing typed is lost.
-                self.problem = Some(format!("Could not save: {error}").into());
+                self.problem = Some(t!("error-save", error = error.to_string()).into());
                 cx.notify();
             }
         }
@@ -365,9 +366,9 @@ impl NumberingEditor {
         let editor = cx.entity().downgrade();
         let title = model.read(cx).state().title(self.root);
         actions::confirm(
-            format!("Forget the numbering of {title}?"),
-            "Your list and history stay as they are.".to_owned(),
-            "Forget",
+            t!("numbering-forget-title", title = &title),
+            t!("numbering-forget-detail"),
+            t!("numbering-forget"),
             actions::Risk::Danger,
             window,
             cx,
@@ -399,14 +400,18 @@ impl NumberingEditor {
         let from_name = state.title(from);
         let count = state.anime.get(&from).and_then(|a| a.episode_count);
         if number >= 1 && count.is_none_or(|c| number <= c) {
-            return format!("{from_name}, episode {number}");
+            return t!("numbering-preview", title = &from_name, episode = number);
         }
         let Ok(sequence) = self.sequence(cx) else {
             return "–".into();
         };
         match sequence.resolve((number, number)) {
-            Some(r) => format!("{}, episode {}", state.title(r.anime), r.range.0),
-            None => "No match".into(),
+            Some(r) => t!(
+                "numbering-preview",
+                title = state.title(r.anime),
+                episode = r.range.0
+            ),
+            None => t!("numbering-no-match"),
         }
     }
 
@@ -415,20 +420,20 @@ impl NumberingEditor {
         let state = model.state();
         let anime = state.anime.get(&row.anime);
         let relation = if row.anime == self.root {
-            "First".to_owned()
+            t!("numbering-first")
         } else {
             model
                 .related_to(&self.rows.iter().map(|r| r.anime).collect::<Vec<_>>())
                 .get(&row.anime)
-                .map(|r| r.kind.label().to_owned())
-                .unwrap_or_else(|| "Added".to_owned())
+                .map(|r| format::relation_label(r.kind))
+                .unwrap_or_else(|| t!("numbering-added"))
         };
         let mut meta = vec![relation];
         if let Some(anime) = anime {
             meta.push(format::type_label(anime.kind).to_owned());
             meta.push(match anime.episode_count {
-                Some(n) => format!("{n} eps"),
-                None => "? eps".into(),
+                Some(n) => t!("episodes-short", count = n),
+                None => t!("episodes-short-unknown"),
             });
         }
         let anime_id = row.anime;
@@ -465,7 +470,7 @@ impl NumberingEditor {
                         div()
                             .text_xs()
                             .text_color(cx.theme().muted_foreground)
-                            .child("to"),
+                            .child(t!("numbering-to")),
                     )
                     .child(div().w(px(64.)).child(Input::new(&row.last).small()))
             })
@@ -516,8 +521,8 @@ impl Render for NumberingEditor {
                     .child(
                         Button::new("suggest")
                             .small()
-                            .label("Number in order")
-                            .tooltip("1–12, 13–24, … from the episode counts")
+                            .label(t!("numbering-in-order"))
+                            .tooltip(t!("numbering-in-order-tip"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.suggest_continuous(window, cx)
                             })),
@@ -528,9 +533,9 @@ impl Render for NumberingEditor {
                             .ghost()
                             .loading(self.loading)
                             .label(if fetched {
-                                "Reload seasons"
+                                t!("numbering-reload")
                             } else {
-                                "Load seasons from AniList"
+                                t!("numbering-load")
                             })
                             .on_click(cx.listener(|this, _, _, cx| this.load_related(cx))),
                     ),
@@ -545,7 +550,7 @@ impl Render for NumberingEditor {
                             .text_xs()
                             .font_semibold()
                             .text_color(muted)
-                            .child("INCLUDED"),
+                            .child(t!("numbering-included")),
                     )
                     .children(included.into_iter().map(|(row, _)| row))
                     .when(!others.is_empty(), |el| {
@@ -555,7 +560,7 @@ impl Render for NumberingEditor {
                                 .text_xs()
                                 .font_semibold()
                                 .text_color(muted)
-                                .child("OTHER RELATED"),
+                                .child(t!("numbering-other")),
                         )
                         .children(others.into_iter().map(|(row, _)| row))
                     }),
@@ -575,7 +580,12 @@ impl Render for NumberingEditor {
                     h_flex()
                         .gap_1()
                         .flex_wrap()
-                        .child(div().text_xs().text_color(muted).child("Test"))
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(muted)
+                                .child(t!("numbering-test")),
+                        )
                         .children(preview_choices.into_iter().enumerate().map(
                             |(ix, (id, title))| {
                                 let selected = id == self.preview_anime;
@@ -612,20 +622,23 @@ impl Render for NumberingEditor {
                     .gap_2()
                     .child(div().flex_1().when(self.id != 0, |el| {
                         el.child(
-                            Button::new("forget").ghost().label("Forget…").on_click(
-                                cx.listener(|this, _, window, cx| this.forget(window, cx)),
-                            ),
+                            Button::new("forget")
+                                .ghost()
+                                .label(t!("numbering-forget-button"))
+                                .on_click(
+                                    cx.listener(|this, _, window, cx| this.forget(window, cx)),
+                                ),
                         )
                     }))
                     .child(
                         Button::new("cancel")
-                            .label("Cancel")
+                            .label(t!("menu-cancel"))
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     )
                     .when(self.for_playing, |el| {
                         el.child(
                             Button::new("once")
-                                .label("Use once")
+                                .label(t!("numbering-use-once"))
                                 .disabled(valid.is_err())
                                 .on_click(
                                     cx.listener(|this, _, window, cx| this.use_once(window, cx)),
@@ -635,7 +648,7 @@ impl Render for NumberingEditor {
                     .child(
                         Button::new("save")
                             .primary()
-                            .label("Save")
+                            .label(t!("numbering-save"))
                             .disabled(valid.is_err())
                             .on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
                     ),

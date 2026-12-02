@@ -2,6 +2,7 @@
 //! media is, when recognition found nothing or the wrong one, and can
 //! remember the answer as an alternative title (ui.md, "Link anime").
 
+use shiori_app::t;
 use std::path::PathBuf;
 
 use gpui::{
@@ -47,9 +48,9 @@ enum Group {
 impl Group {
     fn label(self, service: ServiceId) -> String {
         match self {
-            Group::Close => "Close matches".to_owned(),
-            Group::List => "In your list".to_owned(),
-            Group::Online => format!("On {}", service.name()),
+            Group::Close => t!("link-group-close"),
+            Group::List => t!("palette-group-list"),
+            Group::Online => t!("link-group-online", service = service.name()),
         }
     }
 }
@@ -89,7 +90,10 @@ pub fn open(model: &Entity<Model>, target: Target, window: &mut Window, cx: &mut
     }
     let focus = picker.read(cx).query.focus_handle(cx);
     window.open_dialog(cx, move |dialog, _, _| {
-        dialog.title("Link anime").w(px(640.)).child(picker.clone())
+        dialog
+            .title(t!("link-title"))
+            .w(px(640.))
+            .child(picker.clone())
     });
     focus.focus(window, cx);
 }
@@ -273,13 +277,15 @@ impl LinkPicker {
         let number = episode.episode_number_range().map_or(1, |(_, last)| last);
         let decision = decide_update(&episode, anime, entry, false);
         let (badge, tone) = match (decision.action, decision.reason) {
-            (Action::Allow, _) if entry.is_none() => ("Adds to list".to_owned(), Tone::Good),
-            (Action::Allow, _) => ("Next episode".to_owned(), Tone::Good),
-            (Action::Confirm, _) => ("Skips ahead".to_owned(), Tone::Warn),
-            (_, Reason::AlreadyWatched) => ("Watched".to_owned(), Tone::Neutral),
+            (Action::Allow, _) if entry.is_none() => (t!("link-adds"), Tone::Good),
+            (Action::Allow, _) => (t!("link-next-episode"), Tone::Good),
+            (Action::Confirm, _) => (t!("link-skips-ahead"), Tone::Warn),
+            (_, Reason::AlreadyWatched) => (t!("link-watched"), Tone::Neutral),
             (_, Reason::InvalidEpisode) => match anime.episode_count {
-                Some(count) if number > count => (format!("Has {count} episodes"), Tone::Warn),
-                _ => ("No episode number".to_owned(), Tone::Warn),
+                Some(count) if number > count => {
+                    (t!("link-has-episodes", count = count), Tone::Warn)
+                }
+                _ => (t!("link-no-number"), Tone::Warn),
             },
             _ => (String::new(), Tone::Neutral),
         };
@@ -301,7 +307,7 @@ impl LinkPicker {
                     .as_ref()
                     .is_some_and(|m| m.parsed.elements == self.episode.elements);
                 if !still_playing {
-                    self.problem = Some("The video changed. Pick again.".into());
+                    self.problem = Some(t!("link-video-changed").into());
                     cx.notify();
                     return;
                 }
@@ -355,13 +361,13 @@ impl LinkPicker {
         if let Some(title) = self.episode.title() {
             chips.push(chip(title.to_owned(), true));
         }
-        for (label, kind) in [
-            ("season ", ElementKind::Season),
-            ("episode ", ElementKind::Episode),
-            ("", ElementKind::ReleaseGroup),
+        for (key, kind) in [
+            ("season", ElementKind::Season),
+            ("episode", ElementKind::Episode),
+            ("group", ElementKind::ReleaseGroup),
         ] {
             if let Some(value) = self.episode.get(kind) {
-                chips.push(chip(format!("{label}{value}"), false));
+                chips.push(chip(t!("link-element", kind = key, value = value), false));
             }
         }
         h_flex()
@@ -383,11 +389,11 @@ impl LinkPicker {
             return div().into_any_element();
         };
         let mut meta = vec![
-            format::type_label(anime.kind).to_owned(),
+            format::type_label(anime.kind),
             format::season_label(anime.date_started),
         ];
         if let Some(count) = anime.episode_count {
-            meta.push(format!("{count} eps"));
+            meta.push(t!("episodes-short", count = count));
         }
         match state.entries.get(&id).filter(|e| is_in_list(Some(e))) {
             Some(e) => meta.push(format!(
@@ -395,7 +401,7 @@ impl LinkPicker {
                 format::status_label(e.status),
                 format::progress_label(e, Some(anime))
             )),
-            None => meta.push("not in your list".into()),
+            None => meta.push(t!("link-not-in-list")),
         }
         let meta = meta
             .into_iter()
@@ -494,17 +500,17 @@ impl Render for LinkPicker {
                     .p_2()
                     .text_sm()
                     .text_color(muted)
-                    .child("No matches")
+                    .child(t!("link-no-matches"))
                     .into_any_element(),
             );
         }
         let searched_here = self.searched.as_deref() == Some(text.as_str());
         let search_label = if self.searching {
-            "Searching…".to_owned()
+            t!("link-searching")
         } else if searched_here && self.online.is_empty() {
-            format!("Nothing on {}", service.name())
+            t!("link-nothing-online", service = service.name())
         } else {
-            format!("Search {}", service.name())
+            t!("link-search", service = service.name())
         };
 
         let selected = self.selected;
@@ -513,8 +519,12 @@ impl Render for LinkPicker {
         // Linking moves a title that belongs to another anime; say from where.
         let current = linked_to(&state.anime_settings, &title).filter(|id| Some(*id) != selected);
         let remember_text = match current {
-            Some(other) => format!("Remember \"{title}\" (now {})", state.title(other)),
-            None => format!("Remember \"{title}\""),
+            Some(other) => t!(
+                "link-remember-replace",
+                file_title = &title,
+                title = state.title(other)
+            ),
+            None => t!("link-remember", file_title = &title),
         };
         let can_remember = !title.is_empty() && !normalize(&title).is_empty();
         let now_playing = matches!(self.target, Target::NowPlaying);
@@ -567,13 +577,13 @@ impl Render for LinkPicker {
                     .justify_end()
                     .child(
                         Button::new("cancel")
-                            .label("Cancel")
+                            .label(t!("menu-cancel"))
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     )
                     .child(
                         Button::new("link")
                             .primary()
-                            .label("Link")
+                            .label(t!("link-button"))
                             .disabled(selected.is_none())
                             .on_click(cx.listener(|this, _, window, cx| this.link(window, cx))),
                     ),

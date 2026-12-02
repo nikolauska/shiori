@@ -8,6 +8,7 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, h_flex, v_flex};
+use shiori_app::t;
 use shiori_core::entry::is_in_list;
 use shiori_core::{AnimeId, ListStatus};
 
@@ -34,7 +35,7 @@ pub struct ListPage {
 impl ListPage {
     pub fn new(model: Entity<Model>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let view = cx.new(|cx| AnimeView::new(model.clone(), Place::AnimeList, window, cx));
-        let filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter by title"));
+        let filter = cx.new(|cx| InputState::new(window, cx).placeholder(t!("list-filter")));
         let subscriptions = vec![
             cx.subscribe(&model, |this, _, event: &AppEvent, cx| {
                 // Only changes to the data can change which rows are shown;
@@ -135,7 +136,9 @@ impl ListPage {
 
 impl Render for ListPage {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let heading = self.status.map_or("Anime list", format::status_label);
+        let heading = self
+            .status
+            .map_or_else(|| t!("list-title"), format::status_label);
         let count = self.view.read(cx).rows(cx);
         let chips = Chip::ALL.iter().zip(self.chip_counts).map(|(&chip, n)| {
             let label = match chip {
@@ -181,7 +184,7 @@ impl Render for ListPage {
                             .small()
                             .ghost()
                             .icon(Icon::new(AppIcon::PanelRight))
-                            .tooltip("Show or hide the inspector")
+                            .tooltip(t!("list-toggle-inspector"))
                             .on_click(|_, window, cx| {
                                 window.dispatch_action(Box::new(ToggleInspector), cx)
                             }),

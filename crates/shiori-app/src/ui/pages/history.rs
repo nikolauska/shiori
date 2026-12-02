@@ -9,6 +9,7 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
 use gpui_component::table::{Column, DataTable, TableDelegate, TableEvent, TableState};
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
+use shiori_app::t;
 use shiori_core::{AnimeId, Fields, HistoryItem, QueueItem};
 
 use crate::ui::icons::AppIcon;
@@ -46,9 +47,9 @@ impl TableDelegate for HistoryDelegate {
 
     fn column(&self, col_ix: usize, _: &App) -> Column {
         match col_ix {
-            0 => Column::new("title", "Title").width(gpui::px(360.)),
-            1 => Column::new("details", "Details").width(gpui::px(140.)),
-            _ => Column::new("time", "Last modified").width(gpui::px(160.)),
+            0 => Column::new("title", t!("history-column-title")).width(gpui::px(360.)),
+            1 => Column::new("details", t!("history-column-details")).width(gpui::px(140.)),
+            _ => Column::new("time", t!("history-column-time")).width(gpui::px(160.)),
         }
     }
 
@@ -71,8 +72,8 @@ impl TableDelegate for HistoryDelegate {
     ) -> impl IntoElement {
         widgets::empty_state(
             AppIcon::Clock,
-            "Nothing watched yet",
-            "Episodes you watch show up here.",
+            t!("history-empty"),
+            t!("history-empty-line"),
             None,
             cx,
         )
@@ -82,7 +83,7 @@ impl TableDelegate for HistoryDelegate {
         let item = self.rows.get(row_ix)?;
         let text = match col_ix {
             0 => self.model.read(cx).state().title(item.anime_id),
-            1 => format!("Episode: {}", item.episode),
+            1 => t!("history-episode", episode = item.episode),
             _ => time_label(item.time),
         };
         Some(text.into())
@@ -101,16 +102,16 @@ impl TableDelegate for HistoryDelegate {
         let model = self.model.clone();
         let m = model.clone();
         menu.item(
-            PopupMenuItem::new("Details")
+            PopupMenuItem::new(t!("menu-details"))
                 .on_click(move |_, window, cx| inspector::open(&m, item.anime_id, window, cx)),
         )
         .item(
-            PopupMenuItem::new("Remove...").on_click(move |_, window, cx| {
+            PopupMenuItem::new(t!("menu-remove")).on_click(move |_, window, cx| {
                 let model = model.clone();
                 actions::confirm(
-                    "Remove this from history?",
+                    t!("history-remove-title"),
                     String::new(),
-                    "Remove",
+                    t!("remove-one"),
                     actions::Risk::Danger,
                     window,
                     cx,
@@ -124,24 +125,24 @@ impl TableDelegate for HistoryDelegate {
 /// What a queue item will send, in words.
 fn queue_label(item: &QueueItem) -> String {
     if item.is_delete() {
-        return "Delete".to_owned();
+        return t!("queue-delete");
     }
     let names = [
         (Fields::EPISODE, "episode"),
         (Fields::SCORE, "score"),
         (Fields::STATUS, "status"),
         (Fields::REWATCHING, "rewatching"),
-        (Fields::REWATCHED_TIMES, "times rewatched"),
-        (Fields::DATE_STARTED, "date started"),
-        (Fields::DATE_COMPLETED, "date completed"),
+        (Fields::REWATCHED_TIMES, "rewatched"),
+        (Fields::DATE_STARTED, "started"),
+        (Fields::DATE_COMPLETED, "completed"),
         (Fields::NOTES, "notes"),
     ];
-    let changed: Vec<&str> = names
+    let changed: Vec<String> = names
         .iter()
         .filter(|(field, _)| item.dirty.contains(*field))
-        .map(|(_, name)| *name)
+        .map(|(_, name)| t!("queue-field", field = *name))
         .collect();
-    format!("Update {}", changed.join(", "))
+    t!("queue-update", fields = changed.join(", "))
 }
 
 pub struct QueueDelegate {
@@ -167,10 +168,10 @@ impl TableDelegate for QueueDelegate {
 
     fn column(&self, col_ix: usize, _: &App) -> Column {
         match col_ix {
-            0 => Column::new("title", "Anime").width(gpui::px(300.)),
-            1 => Column::new("what", "Changes").width(gpui::px(220.)),
-            2 => Column::new("retries", "Retries").width(gpui::px(70.)),
-            _ => Column::new("error", "Last error").width(gpui::px(300.)),
+            0 => Column::new("title", t!("history-column-anime")).width(gpui::px(300.)),
+            1 => Column::new("what", t!("history-column-changes")).width(gpui::px(220.)),
+            2 => Column::new("retries", t!("history-column-retries")).width(gpui::px(70.)),
+            _ => Column::new("error", t!("history-column-error")).width(gpui::px(300.)),
         }
     }
 
@@ -193,8 +194,8 @@ impl TableDelegate for QueueDelegate {
     ) -> impl IntoElement {
         widgets::empty_state(
             AppIcon::CircleCheck,
-            "Nothing waiting",
-            "Every change has been synchronized.",
+            t!("queue-empty"),
+            t!("queue-empty-line"),
             None,
             cx,
         )
@@ -282,9 +283,9 @@ impl HistoryPage {
     fn clear_history(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let model = self.model.clone();
         actions::confirm(
-            "Clear your history?",
-            "Every entry is removed for good.".to_owned(),
-            "Clear history",
+            t!("history-clear-title"),
+            t!("history-clear-detail"),
+            t!("history-clear"),
             actions::Risk::Danger,
             window,
             cx,
@@ -296,9 +297,9 @@ impl HistoryPage {
         let model = self.model.clone();
         let service = model.read(cx).service_name();
         actions::confirm(
-            "Clear the sync queue?",
-            format!("Changes not yet sent to {service} are lost."),
-            "Clear queue",
+            t!("queue-clear-title"),
+            t!("queue-clear-detail", service = service),
+            t!("queue-clear"),
             actions::Risk::Danger,
             window,
             cx,
@@ -308,7 +309,7 @@ impl HistoryPage {
 }
 
 fn heading(
-    title: &'static str,
+    title: String,
     count: usize,
     button: Button,
     cx: &mut Context<HistoryPage>,
@@ -334,17 +335,22 @@ impl Render for HistoryPage {
         let local = self.model.read(cx).state().is_local();
         let clear_history = Button::new("clear-history")
             .ghost()
-            .label("Clear history...")
+            .label(t!("history-clear-button"))
             .on_click(cx.listener(|this, _, window, cx| this.clear_history(window, cx)));
         let clear_queue = Button::new("clear-queue")
             .ghost()
-            .label("Clear queue...")
+            .label(t!("queue-clear-button"))
             .on_click(cx.listener(|this, _, window, cx| this.clear_queue(window, cx)));
         v_flex()
             .size_full()
             .p_3()
             .gap_2()
-            .child(heading("History", history_count, clear_history, cx))
+            .child(heading(
+                t!("history-title"),
+                history_count,
+                clear_history,
+                cx,
+            ))
             .child(
                 div()
                     .flex_1()
@@ -352,7 +358,7 @@ impl Render for HistoryPage {
                     .child(DataTable::new(&self.history).stripe(true)),
             )
             .when(!local, |page| {
-                page.child(heading("Sync queue", queue_count, clear_queue, cx))
+                page.child(heading(t!("queue-title"), queue_count, clear_queue, cx))
                     .child(
                         div()
                             .flex_1()

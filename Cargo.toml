@@ -32,6 +32,9 @@ fastrand = "2.5.0"
 # Reads MyAnimeList's gzipped list exports; already in the tree through
 # reqwest's gzip support.
 flate2 = "1.1.11"
+# The UI's translations (decision I47): Fluent handles plurals and word
+# order, which Finnish needs and format strings cannot give.
+fluent-bundle = "0.16.0"
 # Decodes the app icon for the window and the tray; gpui uses it already.
 image = { version = "0.25.10", default-features = false, features = ["png"] }
 # The Linux display backends are opt-in features; without them gpui
@@ -44,6 +47,9 @@ regex = "1.13.2"
 roxmltree = "0.21.2"
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "http2", "socks", "gzip", "json"] }
 rusqlite = { version = "0.43.0", features = ["backup", "bundled"] }
+# Picks the UI language from the system's when the user has not chosen
+# one; already in the tree through gpui-component.
+sys-locale = "0.3.2"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 tempfile = "3.27.0"
@@ -64,6 +70,8 @@ tracing = "0.1.44"
 # so that a slip can be undone.
 trash = { version = "5.4.0", default-features = false, features = ["freedesktop", "coinit_apartmentthreaded"] }
 tracing-subscriber = "0.3.23"
+# Language tags for Fluent; already in the tree through fluent-bundle.
+unic-langid = "0.9.6"
 unicode-normalization = "0.1.26"
 unicode-properties = "0.1.5"
 # Detection on Windows: window listing, open files and UI Automation;

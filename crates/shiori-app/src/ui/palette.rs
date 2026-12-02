@@ -15,6 +15,7 @@ use gpui_component::kbd::Kbd;
 use gpui_component::{
     ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
+use shiori_app::t;
 use shiori_core::AnimeId;
 use shiori_core::entry::is_in_list;
 
@@ -60,12 +61,12 @@ enum Group {
 }
 
 impl Group {
-    fn title(self) -> &'static str {
+    fn title(self) -> String {
         match self {
-            Group::List => "In your list",
-            Group::Anime => "For the first match",
-            Group::Actions => "Actions",
-            Group::Search => "Search",
+            Group::List => t!("palette-group-list"),
+            Group::Anime => t!("palette-group-anime"),
+            Group::Actions => t!("palette-group-actions"),
+            Group::Search => t!("palette-group-search"),
         }
     }
 }
@@ -80,59 +81,47 @@ struct Item {
 }
 
 /// A menu action: its label, the action whose key it shows, what it runs.
-type MenuAction = (&'static str, Option<Box<dyn Action>>, Command);
+type MenuAction = (String, Option<Box<dyn Action>>, Command);
 
 /// The app menu's actions, in its order. Labels are matched word by word.
 fn menu_actions(model: &Model) -> Vec<MenuAction> {
     let state = model.state();
     let mut actions: Vec<MenuAction> = vec![
         (
-            "Synchronize",
+            t!("shortcut-sync"),
             Some(Box::new(Synchronize)),
             Command::Synchronize,
         ),
         // No "Play next episode": it plays the selected anime, which the
         // palette knows nothing about. The first match's own item does it.
         (
-            "Play random anime",
+            t!("shortcut-play-random"),
             Some(Box::new(PlayRandom)),
             Command::PlayRandom,
         ),
+        (t!("shortcut-undo"), Some(Box::new(Undo)), Command::Undo),
         (
-            "Undo the last list edit",
-            Some(Box::new(Undo)),
-            Command::Undo,
-        ),
-        (
-            "Show or hide the inspector",
+            t!("shortcut-inspector"),
             Some(Box::new(ToggleInspector)),
             Command::ToggleInspector,
         ),
-        ("Scan available episodes", None, Command::ScanLibrary),
-        ("Add library folder", None, Command::AddFolder),
-        (
-            "Export anime list as Markdown",
-            None,
-            Command::ExportMarkdown,
-        ),
+        (t!("menu-scan"), None, Command::ScanLibrary),
+        (t!("menu-add-folder"), None, Command::AddFolder),
+        (t!("menu-export-markdown"), None, Command::ExportMarkdown),
     ];
     // Offered only where the menu offers it.
     if state.catalog_service() == shiori_core::ServiceId::MyAnimeList {
-        actions.push((
-            "Export anime list as MyAnimeList XML",
-            None,
-            Command::ExportMalXml,
-        ));
+        actions.push((t!("menu-export-mal"), None, Command::ExportMalXml));
     }
     actions.extend([
         (
-            "Keyboard shortcuts",
+            t!("shortcut-shortcuts"),
             Some(Box::new(ShowShortcuts) as Box<dyn Action>),
             Command::Shortcuts,
         ),
-        ("Settings", None, Command::Settings),
+        (t!("menu-settings"), None, Command::Settings),
         (
-            "About",
+            t!("shortcut-about"),
             Some(Box::new(About) as Box<dyn Action>),
             Command::About,
         ),
@@ -154,9 +143,7 @@ impl Palette {
     pub fn new(model: Entity<Model>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let service = model.read(cx).state().catalog_service().name();
         let input = cx.new(|cx| {
-            InputState::new(window, cx).placeholder(format!(
-                "Find in your list, run an action, or search {service}"
-            ))
+            InputState::new(window, cx).placeholder(t!("palette-placeholder", service = service))
         });
         let subscriptions = vec![
             cx.subscribe_in(&input, window, |this, input, event, _, cx| match event {
@@ -224,7 +211,7 @@ impl Palette {
                 let more = count.is_none_or(|n| next <= n);
                 items.push(Item {
                     group: Group::Anime,
-                    label: format!("Play episode {next} of {title}").into(),
+                    label: t!("palette-play", episode = next, title = &title).into(),
                     detail: None,
                     key: None,
                     command: Command::PlayNext(id),
@@ -232,7 +219,7 @@ impl Palette {
                 if more {
                     items.push(Item {
                         group: Group::Anime,
-                        label: format!("Mark episode {next} of {title} watched").into(),
+                        label: t!("palette-mark", episode = next, title = &title).into(),
                         detail: None,
                         key: None,
                         command: Command::Increment(id),
@@ -241,7 +228,7 @@ impl Palette {
             }
             items.push(Item {
                 group: Group::Anime,
-                label: format!("Open the folder of {title}").into(),
+                label: t!("palette-folder", title = &title).into(),
                 detail: None,
                 key: None,
                 command: Command::OpenFolder(id),
@@ -271,7 +258,7 @@ impl Palette {
             let service = state.catalog_service().name();
             items.push(Item {
                 group: Group::Search,
-                label: format!("Search {service} for \"{query}\"").into(),
+                label: t!("palette-search", service = service, query = &query).into(),
                 detail: None,
                 key: None,
                 command: Command::Search(query.to_owned()),

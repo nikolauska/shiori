@@ -15,6 +15,7 @@ use gpui_component::{
     ActiveTheme as _, Icon, IconName, Selectable as _, Sizable as _, StyledExt as _,
     WindowExt as _, h_flex, v_flex,
 };
+use shiori_app::{i18n, t};
 use shiori_core::entry::is_in_list;
 use shiori_core::{AnimeId, ServiceId, TitleLanguage, UpdateTrigger};
 use shiori_store::{ColorScheme, ProxyKind, Settings, UPDATE_DELAY_RANGE};
@@ -27,14 +28,15 @@ use crate::ui::{actions, format, list_location, list_transfer, numbering_editor,
 
 /// The sections and their icons. Browsers are switched on under Media
 /// players, next to the browsers themselves, so Streaming has no page.
+/// The sections' keys for `settings-section`, in the sidebar's order.
 const SECTIONS: [&str; 7] = [
-    "Accounts",
-    "Library",
-    "Application",
-    "Media players",
-    "Anime list update",
-    "Recognition",
-    "Advanced",
+    "accounts",
+    "library",
+    "application",
+    "players",
+    "update",
+    "recognition",
+    "advanced",
 ];
 
 fn section_icon(ix: usize) -> Icon {
@@ -55,7 +57,7 @@ pub fn open(model: &Entity<Model>, window: &mut Window, cx: &mut App) {
     window.open_dialog(cx, move |dialog, _, _| {
         let ok = view.clone();
         dialog
-            .title("Settings")
+            .title(t!("menu-settings"))
             .width(px(820.))
             .child(view.clone())
             .footer(
@@ -64,10 +66,10 @@ pub fn open(model: &Entity<Model>, window: &mut Window, cx: &mut App) {
                     .justify_end()
                     .child(
                         Button::new("cancel")
-                            .label("Cancel")
+                            .label(t!("menu-cancel"))
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     )
-                    .child(Button::new("ok").primary().label("OK").on_click(
+                    .child(Button::new("ok").primary().label(t!("menu-ok")).on_click(
                         move |_, window, cx| {
                             if ok.update(cx, |view, cx| view.apply(window, cx)) {
                                 window.close_dialog(cx);
@@ -100,28 +102,26 @@ pub struct SettingsView {
 impl SettingsView {
     fn new(model: Entity<Model>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let draft = model.read(cx).state().settings.clone();
-        let text = |value: String,
-                    placeholder: &'static str,
-                    window: &mut Window,
-                    cx: &mut Context<Self>| {
-            cx.new(|cx| {
-                InputState::new(window, cx)
-                    .placeholder(placeholder)
-                    .default_value(value)
-            })
-        };
+        let text =
+            |value: String, placeholder: String, window: &mut Window, cx: &mut Context<Self>| {
+                cx.new(|cx| {
+                    InputState::new(window, cx)
+                        .placeholder(placeholder)
+                        .default_value(value)
+                })
+            };
         let token = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("Paste the token from AniList")
+                .placeholder(t!("settings-token-placeholder"))
                 .masked(true)
         });
         // The stored password is never shown; an empty box keeps it.
         let proxy_password = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("Password (unchanged)")
+                .placeholder(t!("settings-password-placeholder"))
                 .masked(true)
         });
-        let player_filter = text(String::new(), "Filter players", window, cx);
+        let player_filter = text(String::new(), t!("settings-filter-players"), window, cx);
         let subscriptions =
             vec![
                 cx.subscribe_in(&player_filter, window, |_, _, event: &InputEvent, _, cx| {
@@ -135,21 +135,26 @@ impl SettingsView {
             token,
             detection_interval: text(
                 (draft.detection_interval_ms / 1000).max(1).to_string(),
-                "",
+                String::new(),
                 window,
                 cx,
             ),
-            update_delay: text(draft.update_delay_s.to_string(), "", window, cx),
+            update_delay: text(draft.update_delay_s.to_string(), String::new(), window, cx),
             player_filter,
             proxy_on: !draft.proxy.host.is_empty(),
-            proxy_host: text(draft.proxy.host.clone(), "Host", window, cx),
+            proxy_host: text(draft.proxy.host.clone(), t!("settings-host"), window, cx),
             proxy_port: text(
                 draft.proxy.port.map(|p| p.to_string()).unwrap_or_default(),
-                "Port",
+                t!("settings-port"),
                 window,
                 cx,
             ),
-            proxy_username: text(draft.proxy.username.clone(), "Username", window, cx),
+            proxy_username: text(
+                draft.proxy.username.clone(),
+                t!("settings-username"),
+                window,
+                cx,
+            ),
             proxy_password,
             draft,
             model,
@@ -167,7 +172,7 @@ impl SettingsView {
             .ok()
             .filter(|s| (1..=3600).contains(s))
         else {
-            window.push_notification("Enter a detection interval from 1 to 3600 seconds.", cx);
+            window.push_notification(t!("settings-bad-interval"), cx);
             return false;
         };
         settings.detection_interval_ms = interval * 1000;
@@ -177,10 +182,10 @@ impl SettingsView {
             .filter(|s| UPDATE_DELAY_RANGE.contains(s))
         else {
             window.push_notification(
-                format!(
-                    "Enter a delay from {} to {} seconds.",
-                    UPDATE_DELAY_RANGE.start(),
-                    UPDATE_DELAY_RANGE.end()
+                t!(
+                    "settings-bad-delay",
+                    min = *UPDATE_DELAY_RANGE.start(),
+                    max = *UPDATE_DELAY_RANGE.end()
                 ),
                 cx,
             );
@@ -194,7 +199,7 @@ impl SettingsView {
             } else if let Ok(port) = port.parse() {
                 Some(port)
             } else {
-                window.push_notification("Enter a proxy port from 0 to 65535.", cx);
+                window.push_notification(t!("settings-bad-port"), cx);
                 return false;
             };
             settings.proxy.host = value(&self.proxy_host, cx);
@@ -238,7 +243,7 @@ impl SettingsView {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Import".into()),
+            prompt: Some(t!("settings-import").into()),
         });
         let model = self.model.clone();
         let handle = window.window_handle();
@@ -258,7 +263,7 @@ impl SettingsView {
         let model = self.model.clone();
         let handle = window.window_handle();
         actions::prompt(
-            "Whose AniList list?",
+            t!("settings-whose-list"),
             String::new(),
             window,
             cx,
@@ -295,7 +300,7 @@ impl SettingsView {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Restore".into()),
+            prompt: Some(t!("settings-restore").into()),
         });
         let model = self.model.clone();
         cx.spawn_in(window, async move |_, cx| {
@@ -307,9 +312,12 @@ impl SettingsView {
             };
             let _ = cx.update(|window, cx| {
                 actions::confirm(
-                    format!("Restore {}?", list_location::file_name(&path)),
-                    "Your current list is saved first, so you can go back.".to_owned(),
-                    "Restore",
+                    t!(
+                        "settings-restore-title",
+                        file = list_location::file_name(&path)
+                    ),
+                    t!("settings-restore-detail"),
+                    t!("settings-restore"),
                     actions::Risk::Safe,
                     window,
                     cx,
@@ -335,7 +343,7 @@ impl SettingsView {
             files: false,
             directories: true,
             multiple: true,
-            prompt: Some("Add folder".into()),
+            prompt: Some(t!("main-add-folder").into()),
         });
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(Ok(Some(paths))) = paths.await {
@@ -356,18 +364,19 @@ impl SettingsView {
     fn version_line(&self, cx: &App) -> String {
         let current = env!("CARGO_PKG_VERSION");
         match &self.model.read(cx).update {
-            Some(release) => format!(
-                "You're using Shiori {current}. Version {} is out.",
-                release.version
+            Some(release) => t!(
+                "settings-version-new",
+                current = current,
+                version = release.version.to_string()
             ),
-            None => format!("You're using Shiori {current}."),
+            None => t!("settings-version", current = current),
         }
     }
 
     fn switch(
         &self,
         id: &'static str,
-        label: &'static str,
+        label: String,
         checked: bool,
         set: fn(&mut Settings, bool),
         cx: &mut Context<Self>,
@@ -387,7 +396,7 @@ impl SettingsView {
     fn segmented<T: Copy + PartialEq + 'static>(
         &self,
         id: &'static str,
-        options: Vec<(Option<Icon>, &'static str, T)>,
+        options: Vec<(Option<Icon>, String, T)>,
         current: T,
         set: fn(&mut Settings, T),
         cx: &mut Context<Self>,
@@ -396,12 +405,17 @@ impl SettingsView {
         ButtonGroup::new(id)
             .outline()
             .small()
-            .children(options.into_iter().map(|(icon, label, value)| {
-                Button::new(label)
-                    .label(label)
-                    .when_some(icon, |button, icon| button.icon(icon))
-                    .selected(value == current)
-            }))
+            .children(
+                options
+                    .into_iter()
+                    .enumerate()
+                    .map(|(ix, (icon, label, value))| {
+                        Button::new(ix)
+                            .label(label)
+                            .when_some(icon, |button, icon| button.icon(icon))
+                            .selected(value == current)
+                    }),
+            )
             .on_click(cx.listener(move |this, clicked: &Vec<usize>, _, cx| {
                 if let Some(&value) = clicked.first().and_then(|&ix| values.get(ix)) {
                     set(&mut this.draft, value);
@@ -475,19 +489,29 @@ impl SettingsView {
                     .gap_2()
                     .child(self.switch(
                         "detection",
-                        "Detect what I'm watching",
+                        t!("settings-detect"),
                         d.detection_enabled,
                         |s, v| s.detection_enabled = v,
                         cx,
                     ))
                     .child(div().flex_1())
-                    .child(div().text_sm().text_color(muted).child("every"))
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(muted)
+                            .child(t!("settings-every")),
+                    )
                     .child(
                         div()
                             .w_16()
                             .child(Input::new(&self.detection_interval).small()),
                     )
-                    .child(div().text_sm().text_color(muted).child("s")),
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(muted)
+                            .child(t!("settings-seconds-short")),
+                    ),
             )
             .child(
                 h_flex()
@@ -499,17 +523,16 @@ impl SettingsView {
                                 .prefix(Icon::new(IconName::Search).small().text_color(muted)),
                         ),
                     )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(muted)
-                            .child(format!("{on_count} of {total} on")),
-                    ),
+                    .child(div().text_xs().text_color(muted).child(t!(
+                        "settings-players-on",
+                        on = on_count,
+                        total = total
+                    ))),
             )
             .child(
                 v_flex()
                     .gap_2()
-                    .child(widgets::section_label("Players", cx))
+                    .child(widgets::section_label(t!("settings-players"), cx))
                     .child(h_flex().flex_wrap().gap_1p5().children(apps)),
             )
             .child(
@@ -518,12 +541,12 @@ impl SettingsView {
                     .child(
                         h_flex()
                             .gap_3()
-                            .child(widgets::section_label("Web browsers", cx))
+                            .child(widgets::section_label(t!("settings-browsers"), cx))
                             .child(
                                 Switch::new("streaming")
                                     .small()
                                     .checked(d.streaming_enabled)
-                                    .tooltip("Detect streaming sites in web browsers")
+                                    .tooltip(t!("settings-streaming-tip"))
                                     .on_click(cx.listener(|this, checked: &bool, _, cx| {
                                         this.draft.streaming_enabled = *checked;
                                         cx.notify();
@@ -573,7 +596,7 @@ impl SettingsView {
                         Button::new(("forget-link", ix))
                             .small()
                             .ghost()
-                            .label("Forget")
+                            .label(t!("numbering-forget"))
                             .on_click(move |_, _, cx| {
                                 model.update(cx, |model, cx| model.unlink_title(id, &title, cx))
                             }),
@@ -595,7 +618,7 @@ impl SettingsView {
                 .child(
                     Button::new(("edit-numbering", s.id as usize))
                         .small()
-                        .label("Edit")
+                        .label(t!("menu-edit"))
                         .on_click(move |_, window, cx| {
                             numbering_editor::open(&edit, sequence.clone(), None, false, window, cx)
                         }),
@@ -604,14 +627,14 @@ impl SettingsView {
                     Button::new(("forget-numbering", s.id as usize))
                         .small()
                         .ghost()
-                        .label("Forget")
+                        .label(t!("numbering-forget"))
                         .on_click(move |_, window, cx| {
                             let model = forget.clone();
                             let root = model.read(cx).state().title(s.root);
                             actions::confirm(
-                                format!("Forget the numbering of {root}?"),
-                                "Your list and history stay as they are.".to_owned(),
-                                "Forget",
+                                t!("numbering-forget-title", title = &root),
+                                t!("numbering-forget-detail"),
+                                t!("numbering-forget"),
                                 actions::Risk::Danger,
                                 window,
                                 cx,
@@ -622,23 +645,23 @@ impl SettingsView {
                         }),
                 )
         });
-        let empty = |text: &'static str| div().text_sm().text_color(muted).child(text);
+        let empty = |text: String| div().text_sm().text_color(muted).child(text);
         let link_rows: Vec<_> = link_rows.collect();
         let numbering_rows: Vec<_> = numbering_rows.collect();
         v_flex()
             .gap_2()
-            .child(widgets::section_label("Title links", cx))
+            .child(widgets::section_label(t!("settings-title-links"), cx))
             .when(link_rows.is_empty(), |el| {
-                el.child(empty("Nothing linked yet"))
+                el.child(empty(t!("settings-nothing-linked")))
             })
             .children(link_rows)
             .child(
                 div()
                     .pt_3()
-                    .child(widgets::section_label("Episode numbering", cx)),
+                    .child(widgets::section_label(t!("settings-numbering"), cx)),
             )
             .when(numbering_rows.is_empty(), |el| {
-                el.child(empty("Nothing remembered yet"))
+                el.child(empty(t!("settings-nothing-remembered")))
             })
             .children(numbering_rows)
             .into_any_element()
@@ -658,7 +681,7 @@ impl SettingsView {
         let name = service.name();
         let who_on = |username: &str| {
             if username.is_empty() {
-                "Not signed in".to_owned()
+                t!("main-not-signed-in")
             } else {
                 username.to_owned()
             }
@@ -684,33 +707,29 @@ impl SettingsView {
         let can_upload = model.startup.has_local_list() && model.account().token.is_some();
         let d = &self.draft;
 
-        let location_card = |id: &'static str,
-                             icon: AppIcon,
-                             title: &'static str,
-                             hint: String,
-                             to: Place,
-                             cx: &App| {
-            let chosen = place == to;
-            let handle = self.model.clone();
-            widgets::option_card(id, icon, title, hint, chosen, cx).on_click(
-                move |_, window, cx| {
-                    if !chosen {
-                        list_location::change(&handle, to, window, cx);
-                    }
-                },
-            )
-        };
+        let location_card =
+            |id: &'static str, icon: AppIcon, title: String, hint: String, to: Place, cx: &App| {
+                let chosen = place == to;
+                let handle = self.model.clone();
+                widgets::option_card(id, icon, title, hint, chosen, cx).on_click(
+                    move |_, window, cx| {
+                        if !chosen {
+                            list_location::change(&handle, to, window, cx);
+                        }
+                    },
+                )
+            };
         let local_hint = if local {
-            format!("{count} anime")
+            t!("anime-count", count = count)
         } else {
-            "No account needed".to_owned()
+            t!("location-no-account")
         };
         let cards = h_flex()
             .gap_3()
             .child(location_card(
                 "location-local",
                 AppIcon::Laptop,
-                "On this computer",
+                t!("main-on-this-computer"),
                 local_hint,
                 Place::Local,
                 cx,
@@ -720,7 +739,7 @@ impl SettingsView {
             .child(location_card(
                 "location-anilist",
                 AppIcon::Cloud,
-                "AniList",
+                "AniList".to_owned(),
                 anilist_who,
                 Place::Account(ServiceId::AniList),
                 cx,
@@ -728,7 +747,7 @@ impl SettingsView {
             .child(location_card(
                 "location-myanimelist",
                 AppIcon::Cloud,
-                "MyAnimeList",
+                "MyAnimeList".to_owned(),
                 mal_who,
                 Place::Account(ServiceId::MyAnimeList),
                 cx,
@@ -737,7 +756,7 @@ impl SettingsView {
         let body = v_flex().gap_5().child(
             v_flex()
                 .gap_2()
-                .child(widgets::section_label("Your list", cx))
+                .child(widgets::section_label(t!("settings-your-list"), cx))
                 .child(cards),
         );
         if local {
@@ -753,13 +772,13 @@ impl SettingsView {
                 (AppIcon::ShieldAlert, warning)
             };
             let schedule = if d.backup_weekly {
-                "Every week · the last 4 are kept"
+                t!("settings-backup-weekly")
             } else {
-                "Weekly backups are off"
+                t!("settings-backup-off")
             };
             let backup = v_flex()
                 .gap_2()
-                .child(widgets::section_label("Backups", cx))
+                .child(widgets::section_label(t!("settings-backups"), cx))
                 .child(
                     h_flex()
                         .gap_3()
@@ -783,7 +802,7 @@ impl SettingsView {
                         .child(
                             Switch::new("backup-weekly")
                                 .checked(d.backup_weekly)
-                                .tooltip("Back up every week")
+                                .tooltip(t!("settings-backup-tip"))
                                 .on_click(cx.listener(|this, checked: &bool, _, cx| {
                                     this.draft.backup_weekly = *checked;
                                     cx.notify();
@@ -797,7 +816,7 @@ impl SettingsView {
                             Button::new("back-up")
                                 .small()
                                 .icon(AppIcon::Download)
-                                .label("Back up now...")
+                                .label(t!("settings-backup-now"))
                                 .on_click(
                                     cx.listener(|this, _, window, cx| this.back_up(window, cx)),
                                 ),
@@ -806,7 +825,7 @@ impl SettingsView {
                             Button::new("restore")
                                 .small()
                                 .icon(AppIcon::ArchiveRestore)
-                                .label("Restore...")
+                                .label(t!("settings-restore-button"))
                                 .on_click(
                                     cx.listener(|this, _, window, cx| this.restore(window, cx)),
                                 ),
@@ -814,7 +833,7 @@ impl SettingsView {
                 );
             let moves = v_flex()
                 .gap_2()
-                .child(widgets::section_label("Move your list", cx))
+                .child(widgets::section_label(t!("settings-move-list"), cx))
                 .child(
                     h_flex()
                         .gap_3()
@@ -822,7 +841,7 @@ impl SettingsView {
                             widgets::action_tile(
                                 "import-xml",
                                 AppIcon::FilePlus,
-                                "Import",
+                                t!("settings-import"),
                                 "MyAnimeList XML",
                                 cx,
                             )
@@ -834,8 +853,8 @@ impl SettingsView {
                             widgets::action_tile(
                                 "copy-public",
                                 AppIcon::Copy,
-                                "Copy",
-                                "A public AniList list",
+                                t!("menu-copy"),
+                                t!("settings-public-list"),
                                 cx,
                             )
                             .on_click(
@@ -846,7 +865,7 @@ impl SettingsView {
                             widgets::action_tile(
                                 "export-xml",
                                 AppIcon::FileDown,
-                                "Export",
+                                t!("settings-export"),
                                 "MyAnimeList XML",
                                 cx,
                             )
@@ -874,15 +893,15 @@ impl SettingsView {
                         .child(div().text_sm().font_semibold().child(who))
                         .child(div().text_xs().text_color(muted).child(
                             match (signed_in, service) {
-                                (true, _) => "Signed in",
-                                (false, ServiceId::MyAnimeList) => "Sign in through the browser",
-                                (false, _) => "Authorize, then paste the token AniList shows",
+                                (true, _) => t!("settings-signed-in"),
+                                (false, ServiceId::MyAnimeList) => t!("settings-sign-in-browser"),
+                                (false, _) => t!("settings-sign-in-token"),
                             },
                         )),
                 )
                 .child(self.switch(
                     "sync",
-                    "Sync",
+                    t!("settings-sync"),
                     d.sync_enabled,
                     |s, v| s.sync_enabled = v,
                     cx,
@@ -890,7 +909,7 @@ impl SettingsView {
         let sign_out = has_token.then(|| {
             Button::new("sign-out")
                 .small()
-                .label("Sign out")
+                .label(t!("settings-sign-out"))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.model.update(cx, |model, cx| model.sign_out(cx));
                     cx.notify();
@@ -904,9 +923,9 @@ impl SettingsView {
                 .primary()
                 .icon(AppIcon::LogIn)
                 .label(if has_token {
-                    "Sign in again"
+                    t!("settings-sign-in-again")
                 } else {
-                    "Sign in"
+                    t!("mal-sign-in")
                 })
                 .on_click(cx.listener(|this, _, window, cx| {
                     crate::ui::mal_sign_in::open(&this.model, window, cx)
@@ -918,7 +937,7 @@ impl SettingsView {
                 Button::new("authorize")
                     .small()
                     .icon(IconName::ExternalLink)
-                    .label("Authorize")
+                    .label(t!("settings-authorize"))
                     .on_click(|_, _, cx| cx.open_url(&anilist::authorize_url())),
             )
             .child(div().flex_1().child(Input::new(&self.token).small()))
@@ -927,7 +946,7 @@ impl SettingsView {
                     .small()
                     .primary()
                     .icon(AppIcon::LogIn)
-                    .label("Sign in")
+                    .label(t!("mal-sign-in"))
                     .on_click(cx.listener(|this, _, window, cx| this.sign_in(window, cx))),
             );
         let sign_in = match service {
@@ -937,7 +956,10 @@ impl SettingsView {
         body.child(
             v_flex()
                 .gap_2()
-                .child(widgets::section_label(format!("{name} account"), cx))
+                .child(widgets::section_label(
+                    t!("settings-account", service = name),
+                    cx,
+                ))
                 .child(account_card)
                 .child(sign_in.children(sign_out)),
         )
@@ -945,14 +967,14 @@ impl SettingsView {
             el.child(
                 v_flex()
                     .gap_2()
-                    .child(widgets::section_label("List on this computer", cx))
+                    .child(widgets::section_label(t!("settings-local-list"), cx))
                     .child(
                         h_flex().child(
                             widgets::action_tile(
                                 "upload",
                                 AppIcon::CloudUpload,
-                                "Upload",
-                                format!("Add it to your {name} list"),
+                                t!("location-upload"),
+                                t!("settings-upload-hint", service = name),
                                 cx,
                             )
                             .flex_none()
@@ -995,7 +1017,7 @@ impl SettingsView {
                         .ghost()
                         .small()
                         .icon(IconName::Close)
-                        .tooltip("Remove")
+                        .tooltip(t!("remove-one"))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.draft.library_folders.remove(ix);
                             cx.notify();
@@ -1007,17 +1029,22 @@ impl SettingsView {
             .child(
                 v_flex()
                     .gap_2()
-                    .child(widgets::section_label("Anime folders", cx))
+                    .child(widgets::section_label(t!("settings-folders"), cx))
                     .children(folders)
                     .when(d.library_folders.is_empty(), |list| {
-                        list.child(div().text_sm().text_color(muted).child("No folders yet"))
+                        list.child(
+                            div()
+                                .text_sm()
+                                .text_color(muted)
+                                .child(t!("library-no-folders-title")),
+                        )
                     })
                     .child(
                         h_flex().child(
                             Button::new("add-folder")
                                 .small()
                                 .icon(IconName::Plus)
-                                .label("Add folder...")
+                                .label(t!("library-add-folder"))
                                 .on_click(
                                     cx.listener(|this, _, window, cx| this.add_folder(window, cx)),
                                 ),
@@ -1027,13 +1054,13 @@ impl SettingsView {
             .child(
                 v_flex()
                     .gap_2()
-                    .child(widgets::section_label("Titles in", cx))
+                    .child(widgets::section_label(t!("settings-titles-in"), cx))
                     .child(h_flex().child(self.segmented(
                         "title-language",
                         vec![
-                            (None, "Romaji", TitleLanguage::Romaji),
-                            (None, "English", TitleLanguage::English),
-                            (None, "Native", TitleLanguage::Native),
+                            (None, t!("settings-romaji"), TitleLanguage::Romaji),
+                            (None, t!("settings-english"), TitleLanguage::English),
+                            (None, t!("settings-native"), TitleLanguage::Native),
                         ],
                         d.title_language,
                         |s, v| s.title_language = v,
@@ -1046,63 +1073,98 @@ impl SettingsView {
     fn render_section(&self, cx: &mut Context<Self>) -> AnyElement {
         let muted = cx.theme().muted_foreground;
         let d = &self.draft;
-        let group = |label: &'static str, cx: &App| {
-            v_flex().gap_2().child(widgets::section_label(label, cx))
-        };
+        let group =
+            |label: String, cx: &App| v_flex().gap_2().child(widgets::section_label(label, cx));
         match self.section {
             0 => self.accounts(cx),
             1 => self.library(cx),
-            2 => group("Color scheme", cx)
-                .child(h_flex().child(self.segmented(
-                    "color-scheme",
-                    vec![
-                        (
-                            Some(Icon::new(AppIcon::Monitor)),
-                            "System",
-                            ColorScheme::System,
+            2 => {
+                group(t!("settings-language"), cx)
+                    .child(
+                        h_flex().child(
+                            self.segmented(
+                                "language",
+                                std::iter::once((None, t!("settings-language-system"), None))
+                                    .chain(i18n::Language::ALL.into_iter().map(|l| {
+                                        (None, l.native_name().to_owned(), Some(l.code()))
+                                    }))
+                                    .collect(),
+                                d.language
+                                    .as_deref()
+                                    .and_then(i18n::Language::from_code)
+                                    .map(i18n::Language::code),
+                                |s, code| s.language = code.map(str::to_owned),
+                                cx,
+                            ),
                         ),
-                        (Some(Icon::new(IconName::Sun)), "Light", ColorScheme::Light),
-                        (Some(Icon::new(IconName::Moon)), "Dark", ColorScheme::Dark),
-                    ],
-                    d.color_scheme,
-                    |s, v| s.color_scheme = v,
-                    cx,
-                )))
-                .child(div().h_3())
-                .child(widgets::section_label("Notifications", cx))
-                .child(self.switch(
-                    "notify-new-episodes",
-                    "Tell me when a new episode of an anime I'm watching airs",
-                    d.notify_new_episodes,
-                    |s, v| s.notify_new_episodes = v,
-                    cx,
-                ))
-                .child(div().h_3())
-                .child(widgets::section_label("Updates", cx))
-                .child(self.switch(
-                    "check-for-updates",
-                    "Tell me when a new version of Shiori is out",
-                    d.check_for_updates,
-                    |s, v| s.check_for_updates = v,
-                    cx,
-                ))
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(muted)
-                        .child(self.version_line(cx)),
-                )
-                .into_any_element(),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(muted)
+                            .child(t!("settings-language-restart")),
+                    )
+                    .child(div().h_3())
+                    .child(widgets::section_label(t!("settings-color-scheme"), cx))
+                    .child(h_flex().child(self.segmented(
+                        "color-scheme",
+                        vec![
+                            (
+                                Some(Icon::new(AppIcon::Monitor)),
+                                t!("settings-system"),
+                                ColorScheme::System,
+                            ),
+                            (
+                                Some(Icon::new(IconName::Sun)),
+                                t!("settings-light"),
+                                ColorScheme::Light,
+                            ),
+                            (
+                                Some(Icon::new(IconName::Moon)),
+                                t!("settings-dark"),
+                                ColorScheme::Dark,
+                            ),
+                        ],
+                        d.color_scheme,
+                        |s, v| s.color_scheme = v,
+                        cx,
+                    )))
+                    .child(div().h_3())
+                    .child(widgets::section_label(t!("settings-notifications"), cx))
+                    .child(self.switch(
+                        "notify-new-episodes",
+                        t!("settings-notify-episodes"),
+                        d.notify_new_episodes,
+                        |s, v| s.notify_new_episodes = v,
+                        cx,
+                    ))
+                    .child(div().h_3())
+                    .child(widgets::section_label(t!("settings-updates"), cx))
+                    .child(self.switch(
+                        "check-for-updates",
+                        t!("settings-notify-updates"),
+                        d.check_for_updates,
+                        |s, v| s.check_for_updates = v,
+                        cx,
+                    ))
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(muted)
+                            .child(self.version_line(cx)),
+                    )
+                    .into_any_element()
+            }
             3 => self.players(cx),
             4 => v_flex()
                 .gap_5()
                 .child(
-                    group("Update my list", cx)
+                    group(t!("settings-update-list"), cx)
                         .child(h_flex().child(self.segmented(
                             "update-trigger",
                             vec![
-                                (None, "After a delay", UpdateTrigger::AfterDelay),
-                                (None, "When the player closes", UpdateTrigger::OnPlayerClose),
+                                (None, t!("settings-after-delay"), UpdateTrigger::AfterDelay),
+                                (None, t!("settings-on-close"), UpdateTrigger::OnPlayerClose),
                             ],
                             d.update_trigger,
                             |s, v| s.update_trigger = v,
@@ -1111,9 +1173,14 @@ impl SettingsView {
                         .child(
                             h_flex()
                                 .gap_2()
-                                .child(div().text_sm().text_color(muted).child("Wait"))
+                                .child(div().text_sm().text_color(muted).child(t!("settings-wait")))
                                 .child(div().w_20().child(Input::new(&self.update_delay).small()))
-                                .child(div().text_sm().text_color(muted).child("seconds first")),
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .text_color(muted)
+                                        .child(t!("settings-seconds-first")),
+                                ),
                         ),
                 )
                 .child(
@@ -1121,14 +1188,14 @@ impl SettingsView {
                         .gap_3()
                         .child(self.switch(
                             "pause",
-                            "Pause the wait while the player is in the background",
+                            t!("settings-pause"),
                             d.pause_when_unfocused,
                             |s, v| s.pause_when_unfocused = v,
                             cx,
                         ))
                         .child(self.switch(
                             "library-only",
-                            "Only update for files in my library folders",
+                            t!("settings-library-only"),
                             d.library_only,
                             |s, v| s.library_only = v,
                             cx,
@@ -1143,8 +1210,8 @@ impl SettingsView {
                         .child(h_flex().child(self.segmented(
                             "proxy-kind",
                             vec![
-                                (None, "HTTP", ProxyKind::Http),
-                                (None, "SOCKS5", ProxyKind::Socks5),
+                                (None, "HTTP".to_owned(), ProxyKind::Http),
+                                (None, "SOCKS5".to_owned(), ProxyKind::Socks5),
                             ],
                             d.proxy.kind,
                             |s, v| s.proxy.kind = v,
@@ -1171,10 +1238,10 @@ impl SettingsView {
                                 ),
                         )
                 });
-                group("Proxy", cx)
+                group(t!("settings-proxy"), cx)
                     .child(
                         Switch::new("proxy")
-                            .label("Use a proxy")
+                            .label(t!("settings-use-proxy"))
                             .checked(self.proxy_on)
                             .on_click(cx.listener(|this, checked: &bool, _, cx| {
                                 this.proxy_on = *checked;
@@ -1194,7 +1261,7 @@ impl Render for SettingsView {
         let hover = cx.theme().table_hover;
         let muted = cx.theme().muted_foreground;
         let sections = SECTIONS.iter().enumerate().map(|(ix, name)| {
-            let name: SharedString = (*name).into();
+            let name: SharedString = t!("settings-section", section = *name).into();
             h_flex()
                 .id(("section", ix))
                 .gap_2()

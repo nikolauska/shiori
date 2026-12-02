@@ -9,6 +9,7 @@ use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Icon, StyledExt as _, h_flex, v_flex};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
+use shiori_app::t;
 
 use shiori_app::stats::{Stats, compute};
 
@@ -42,7 +43,7 @@ fn section(title: impl Into<SharedString>, cx: &App) -> gpui::Div {
         .text_color(cx.theme().foreground)
 }
 
-fn tile(label: &'static str, value: String, cx: &App) -> impl IntoElement {
+fn tile(label: String, value: String, cx: &App) -> impl IntoElement {
     v_flex()
         .flex_1()
         .min_w_0()
@@ -73,10 +74,6 @@ fn grouped(n: u64) -> String {
     out
 }
 
-const MONTH_NAMES: [&str; 12] = [
-    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-];
-
 impl StatsPage {
     fn render_months(&self, stats: &Stats, cx: &mut Context<Self>) -> impl IntoElement {
         let muted = cx.theme().muted_foreground;
@@ -85,17 +82,22 @@ impl StatsPage {
                 div()
                     .text_sm()
                     .text_color(muted)
-                    .child("Nothing yet: Shiori counts each episode as it is marked watched."),
+                    .child(t!("stats-no-activity")),
             );
         };
         let shown = &stats.months[stats.months.len().saturating_sub(MONTHS_SHOWN)..];
         let max = shown.iter().map(|(_, n)| *n).max().unwrap_or(0).max(1);
         let accent = style::accent(cx);
         let bars = shown.iter().enumerate().map(|(ix, &((year, month), n))| {
-            let name = MONTH_NAMES[(month - 1) as usize];
+            let name = format::month_short(month);
             let height = CHART_HEIGHT * n as f32 / max as f32;
-            let unit = if n == 1 { "episode" } else { "episodes" };
-            let tip = format!("{name} {year}: {n} {unit}");
+            let tip = t!(
+                "stats-month-tip",
+                month = &name,
+                number = month,
+                year = year.to_string(),
+                count = n
+            );
             v_flex()
                 .id(("month", ix))
                 .flex_1()
@@ -122,9 +124,11 @@ impl StatsPage {
                 )
                 .child(div().text_xs().text_color(muted).child(name))
         });
-        let since = format!(
-            "Episodes per month, since {} {first_year}",
-            MONTH_NAMES[(first_month - 1) as usize]
+        let since = t!(
+            "stats-per-month",
+            month = format::month_short(first_month),
+            number = first_month,
+            year = first_year.to_string()
         );
         v_flex()
             .gap_2()
@@ -196,9 +200,9 @@ impl Render for StatsPage {
             .find(|(s, _)| *s == shiori_core::ListStatus::Completed)
             .map_or(0, |(_, n)| *n);
         let hours = stats.minutes / 60;
-        let mean = stats
-            .mean_score
-            .map_or("–".to_owned(), |m| format!("{m:.1}"));
+        let mean = stats.mean_score.map_or("–".to_owned(), |m| {
+            shiori_app::i18n::decimal(f64::from(m), 1)
+        });
         let statuses = h_flex()
             .flex_wrap()
             .gap_4()
@@ -222,19 +226,24 @@ impl Render for StatsPage {
                 h_flex()
                     .gap_2()
                     .items_baseline()
-                    .child(div().text_lg().font_semibold().child("Statistics"))
-                    .child(div().text_sm().text_color(muted).child("All time")),
+                    .child(div().text_lg().font_semibold().child(t!("stats-title")))
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(muted)
+                            .child(t!("stats-all-time")),
+                    ),
             )
             .child(
                 h_flex()
                     .gap_3()
-                    .child(tile("Hours watched", grouped(hours), cx))
-                    .child(tile("Episodes", grouped(stats.episodes), cx))
-                    .child(tile("Completed", grouped(completed as u64), cx))
-                    .child(tile("Mean score", mean, cx)),
+                    .child(tile(t!("stats-hours"), grouped(hours), cx))
+                    .child(tile(t!("stats-episodes"), grouped(stats.episodes), cx))
+                    .child(tile(t!("stats-completed"), grouped(completed as u64), cx))
+                    .child(tile(t!("stats-mean-score"), mean, cx)),
             )
             .child(statuses)
-            .child(section("Activity", cx))
+            .child(section(t!("stats-activity"), cx))
             .child(self.render_months(&stats, cx))
             .child(
                 h_flex()
@@ -245,7 +254,7 @@ impl Render for StatsPage {
                             .flex_1()
                             .min_w_0()
                             .gap_2()
-                            .child(section("Your scores", cx))
+                            .child(section(t!("stats-your-scores"), cx))
                             .child(self.render_scores(&stats, cx)),
                     )
                     .child(
@@ -253,15 +262,17 @@ impl Render for StatsPage {
                             .flex_1()
                             .min_w_0()
                             .gap_2()
-                            .child(section("Top genres", cx))
+                            .child(section(t!("stats-top-genres"), cx))
                             .child(Self::chips(&stats.genres, cx))
-                            .child(section("Top studios", cx))
+                            .child(section(t!("stats-top-studios"), cx))
                             .child(Self::chips(&stats.studios, cx)),
                     ),
             )
-            .child(div().text_xs().text_color(muted).child(
-                "Hours count episodes of known length, rewatches included. \
-                         Scores are shown out of 10 whatever your service uses.",
-            ))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(muted)
+                    .child(t!("stats-footnote")),
+            )
     }
 }

@@ -10,6 +10,7 @@
 //! The log lives in memory only. Imports, uploads and syncs bypass it on
 //! purpose; they are not the user's own edits.
 
+use crate::t;
 use anyhow::Result;
 use jiff::Timestamp;
 use shiori_core::{AnimeId, ListEntry};
@@ -111,7 +112,7 @@ impl UndoLog {
         let Some(before) = in_list(state, id) else {
             return Ok((Vec::new(), None));
         };
-        let label = format!("Removed {} from the list", state.title(id));
+        let label = t!("undo-removed", title = state.title(id));
         let events = state.remove_entry(id, now)?;
         let change = Change {
             anime_id: id,
@@ -180,34 +181,42 @@ fn in_list(state: &AppState, id: AnimeId) -> Option<ListEntry> {
 /// What an edit did, in words for the status line next to Undo.
 pub fn describe(title: &str, before: Option<&ListEntry>, after: &ListEntry) -> String {
     let Some(before) = before else {
-        return format!("Added {title} to {}", status_label(after.status));
+        return t!(
+            "undo-added",
+            title = title,
+            status = status_label(after.status)
+        );
     };
     let (old, new) = (before.watched_episodes, after.watched_episodes);
     // Checked before the status: the tracker finishing a show changes both,
     // and the episode is what the user just watched.
     if new == old + 1 {
-        return format!("Marked episode {new} of {title} watched");
+        return t!("undo-episode-watched", title = title, episode = new);
     }
     if after.status != before.status {
-        return format!("Moved {title} to {}", status_label(after.status));
+        return t!(
+            "undo-moved",
+            title = title,
+            status = status_label(after.status)
+        );
     }
     if new != old {
-        return format!("Set {title} to {new} watched episodes");
+        return t!("undo-progress", title = title, count = new);
     }
     if after.score != before.score {
         return if after.score == 0 {
-            format!("Cleared the score of {title}")
+            t!("undo-score-cleared", title = title)
         } else {
-            format!("Scored {title}")
+            t!("undo-scored", title = title)
         };
     }
     if after.notes != before.notes {
-        return format!("Edited the notes of {title}");
+        return t!("undo-notes", title = title);
     }
     if after.date_started != before.date_started || after.date_completed != before.date_completed {
-        return format!("Changed the dates of {title}");
+        return t!("undo-dates", title = title);
     }
-    format!("Changed {title}")
+    t!("undo-changed", title = title)
 }
 
 #[cfg(test)]

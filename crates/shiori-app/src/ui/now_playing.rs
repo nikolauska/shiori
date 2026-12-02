@@ -8,6 +8,7 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, IconName, Sizable as _, StyledExt as _, h_flex, v_flex};
+use shiori_app::t;
 use shiori_core::entry::is_in_list;
 use shiori_core::recognition::{
     MatchReason, NumberingSequence, Proposal, ReviewReason, SequenceEntry, TitleKind,
@@ -33,73 +34,78 @@ struct Update {
     attention: bool,
     /// How much of the countdown has passed, 0 to 1.
     progress: Option<f32>,
-    /// Label and whether it accepts (true) or cancels.
+    /// The button's kind for `update-button` and whether it accepts (true)
+    /// or cancels.
     buttons: &'static [(&'static str, bool)],
 }
 
 fn update(model: &Model, media: &Media) -> Update {
     let state = model.tracker.state();
     let remaining = state.remaining.as_secs();
-    let plain = |detail: &str| Update {
-        detail: detail.to_owned(),
+    let plain = |detail: String| Update {
+        detail,
         attention: false,
         progress: None,
         buttons: &[],
     };
     match state.phase {
-        Phase::Idle if media.episode.anime_id.is_none() => plain(""),
-        Phase::Idle => plain(""),
+        Phase::Idle if media.episode.anime_id.is_none() => plain(String::new()),
+        Phase::Idle => plain(String::new()),
         Phase::Denied => plain(match state.reason {
-            Reason::OutsideLibrary => "Outside library folders",
-            Reason::InvalidEpisode => "No valid episode number",
-            Reason::AlreadyWatched => "Already watched",
-            Reason::None | Reason::SkipsAhead => "Not updating",
+            Reason::OutsideLibrary => t!("playing-outside-library"),
+            Reason::InvalidEpisode => t!("playing-invalid-episode"),
+            Reason::AlreadyWatched => t!("playing-already-watched"),
+            Reason::None | Reason::SkipsAhead => t!("playing-not-updating"),
         }),
         // Shown over the countdown, which stands still until a pick is made.
-        Phase::Countdown | Phase::WaitingForClose if model.tracker.is_held() => plain("Paused"),
+        Phase::Countdown | Phase::WaitingForClose if model.tracker.is_held() => {
+            plain(t!("playing-paused"))
+        }
         Phase::Countdown => {
             let delay = update_settings(&model.state().settings).delay;
             Update {
-                detail: format!(
-                    "Updating in {}:{:02}{}",
-                    remaining / 60,
-                    remaining % 60,
-                    if state.paused { " (paused)" } else { "" }
-                ),
+                detail: {
+                    let time = format!("{}:{:02}", remaining / 60, remaining % 60);
+                    if state.paused {
+                        t!("playing-countdown-paused", time = time)
+                    } else {
+                        t!("playing-countdown", time = time)
+                    }
+                },
                 attention: false,
                 progress: (delay > 0)
                     .then(|| 1.0 - (remaining as f32 / delay as f32).clamp(0.0, 1.0)),
-                buttons: &[("Update now", true), ("Cancel", false)],
+                buttons: &[("now", true), ("cancel", false)],
             }
         }
         Phase::WaitingForClose => Update {
-            detail: "Updates when closed".into(),
+            detail: t!("playing-when-closed"),
             attention: false,
             progress: None,
-            buttons: &[("Update now", true), ("Cancel", false)],
+            buttons: &[("now", true), ("cancel", false)],
         },
         Phase::Confirming => Update {
-            detail: format!("Skips ahead of episode {}", state.previous_episode),
+            detail: t!("playing-skips-ahead", episode = state.previous_episode),
             attention: true,
             progress: None,
-            buttons: &[("Update", true), ("Cancel", false)],
+            buttons: &[("update", true), ("cancel", false)],
         },
-        Phase::Committed => plain("Updated"),
+        Phase::Committed => plain(t!("playing-updated")),
         Phase::Cancelled => Update {
-            detail: "Cancelled".into(),
+            detail: t!("playing-cancelled"),
             attention: false,
             progress: None,
-            buttons: &[("Update anyway", true)],
+            buttons: &[("anyway", true)],
         },
     }
 }
 
 fn buttons(model: &Entity<Model>, update: &Update) -> impl Iterator<Item = Button> {
-    update.buttons.iter().map(|&(label, accept)| {
+    update.buttons.iter().map(|&(kind, accept)| {
         let model = model.clone();
-        Button::new(label)
+        Button::new(kind)
             .xsmall()
-            .label(label)
+            .label(t!("update-button", kind = kind))
             .when(accept, |b| b.primary())
             .when(!accept, |b| b.ghost())
             .on_click(move |_, _, cx| {
@@ -144,8 +150,8 @@ fn progress_label(model: &Model, id: AnimeId) -> String {
         .get(&id)
         .filter(|e| is_in_list(Some(e)))
     {
-        Some(entry) => format!("watched {}", entry.watched_episodes),
-        None => "not in your list".into(),
+        Some(entry) => t!("playing-watched", count = entry.watched_episodes),
+        None => t!("link-not-in-list"),
     }
 }
 
@@ -202,8 +208,10 @@ pub fn view(model: &Entity<Model>, cx: &mut App) -> Option<AnyElement> {
             let anime = m.state().anime.get(&id);
             let total = anime.and_then(|a| a.episode_count);
             let number = match (&episode, total) {
-                (Some(n), Some(total)) => format!("Episode {n} of {total} · "),
-                (Some(n), None) => format!("Episode {n} · "),
+                (Some(n), Some(total)) => {
+                    format!("{} · ", t!("home-episode-of", episode = n, total = total))
+                }
+                (Some(n), None) => format!("{} · ", t!("home-episode", episode = n)),
                 (None, _) => String::new(),
             };
             // The player and file are on the Now playing tab; the bar keeps
@@ -217,10 +225,10 @@ pub fn view(model: &Entity<Model>, cx: &mut App) -> Option<AnyElement> {
             let parsed = media
                 .episode
                 .get(ElementKind::Title)
-                .unwrap_or("Unknown title");
+                .map_or_else(|| t!("playing-unknown-title"), str::to_owned);
             let title = match &episode {
-                Some(n) => format!("{parsed} · episode {n}"),
-                None => parsed.to_owned(),
+                Some(n) => t!("playing-parsed-episode", title = &parsed, episode = n),
+                None => parsed.clone(),
             };
             // With a numbering suggestion the reason it is not recognized
             // is known, and says more than "Not recognized".
@@ -232,12 +240,13 @@ pub fn view(model: &Entity<Model>, cx: &mut App) -> Option<AnyElement> {
                         .get(&suggestion.miss.anime)
                         .and_then(|a| a.episode_count)
                         .unwrap_or_default();
-                    format!(
-                        "{} has {count} episodes",
-                        state.title(suggestion.miss.anime)
+                    t!(
+                        "playing-has-episodes",
+                        title = state.title(suggestion.miss.anime),
+                        count = count
                     )
                 }
-                None => "Not recognized".to_owned(),
+                None => t!("playing-not-recognized"),
             };
             (title.into(), why)
         }
@@ -318,7 +327,7 @@ pub fn view(model: &Entity<Model>, cx: &mut App) -> Option<AnyElement> {
                 .xsmall()
                 .outline()
                 .label(title)
-                .tooltip("Link and remember")
+                .tooltip(t!("playing-link-remember"))
                 .on_click(move |_, _, cx| {
                     model.update(cx, |model, cx| model.set_now_playing(anime, cx))
                 })
@@ -332,9 +341,9 @@ pub fn view(model: &Entity<Model>, cx: &mut App) -> Option<AnyElement> {
             .when(id.is_none(), |b| b.primary())
             .when(id.is_some(), |b| b.ghost())
             .label(if id.is_none() {
-                "Link anime…"
+                t!("playing-link")
             } else {
-                "Wrong anime?"
+                t!("playing-wrong-anime")
             })
             .on_click(move |_, window, cx| {
                 link_picker::open(&model, link_picker::Target::NowPlaying, window, cx)
@@ -402,23 +411,23 @@ fn numbering_controls(model: &Entity<Model>, cx: &App) -> Option<AnyElement> {
             saved: jiff::Timestamp::UNIX_EPOCH,
         });
     let (question, draft, usable) = match &suggestion.state {
-        SuggestionState::Loading => ("Checking seasons…".to_owned(), None, None),
-        SuggestionState::Failed => ("Couldn't check seasons".to_owned(), Some(fallback), None),
+        SuggestionState::Loading => (t!("playing-checking-seasons"), None, None),
+        SuggestionState::Failed => (t!("playing-check-failed"), Some(fallback), None),
         SuggestionState::Ready(Proposal::Use { sequence, resolved }) => (
-            format!(
-                "{}, episode {}?",
-                state.title(resolved.anime),
-                resolved.range.0
+            t!(
+                "playing-numbering-question",
+                title = state.title(resolved.anime),
+                episode = resolved.range.0
             ),
             Some(sequence.clone()),
             Some(sequence.clone()),
         ),
         SuggestionState::Ready(Proposal::Review { draft, reason }) => (
             match reason {
-                ReviewReason::Branch => "Seasons branch".to_owned(),
-                ReviewReason::UnknownCount(_) => "Episode count unknown".to_owned(),
-                ReviewReason::NoFit => "No season fits".to_owned(),
-                ReviewReason::Ambiguous => "Unclear which season".to_owned(),
+                ReviewReason::Branch => t!("playing-review-branch"),
+                ReviewReason::UnknownCount(_) => t!("playing-review-unknown-count"),
+                ReviewReason::NoFit => t!("playing-review-no-fit"),
+                ReviewReason::Ambiguous => t!("playing-review-ambiguous"),
             },
             Some(draft.clone()),
             None,
@@ -431,7 +440,7 @@ fn numbering_controls(model: &Entity<Model>, cx: &App) -> Option<AnyElement> {
             .xsmall()
             .when(usable.is_none(), |b| b.primary())
             .when(usable.is_some(), |b| b.ghost())
-            .label("Review…")
+            .label(t!("playing-review"))
             .on_click(move |_, window, cx| {
                 numbering_editor::open(&model, draft.clone(), Some(preview), true, window, cx)
             })
@@ -443,12 +452,15 @@ fn numbering_controls(model: &Entity<Model>, cx: &App) -> Option<AnyElement> {
         Button::new("use-remember")
             .xsmall()
             .primary()
-            .label("Yes")
-            .tooltip("Use and remember this numbering")
+            .label(t!("playing-yes"))
+            .tooltip(t!("playing-yes-tip"))
             .on_click(move |_, _, cx| {
                 model.update(cx, |model, cx| {
                     if let Err(error) = model.save_numbering(sequence.clone(), cx) {
-                        model.set_error(format!("Could not save the numbering: {error}"), cx);
+                        model.set_error(
+                            t!("playing-numbering-failed", error = error.to_string()),
+                            cx,
+                        );
                     }
                 })
             })
@@ -459,7 +471,7 @@ fn numbering_controls(model: &Entity<Model>, cx: &App) -> Option<AnyElement> {
             .xsmall()
             .ghost()
             .icon(IconName::Close)
-            .tooltip("Dismiss")
+            .tooltip(t!("playing-dismiss"))
             .on_click(move |_, _, cx| model.update(cx, |model, cx| model.dismiss_suggestion(cx)))
     };
     let attention = !matches!(suggestion.state, SuggestionState::Loading);
@@ -497,32 +509,48 @@ fn matched_by(model: &Model, reason: &MatchReason) -> String {
         } => {
             let title = quoted(title, *season);
             match kind {
-                TitleKind::MainTitle => format!("Title {title}"),
-                TitleKind::UserSynonym => format!("Your title {title}"),
-                TitleKind::TitleWithYear => format!("Title with year {title}"),
-                TitleKind::ServiceSynonym => format!("{} title {title}", model.service_name()),
+                TitleKind::MainTitle => t!("matched-title", title = &title),
+                TitleKind::UserSynonym => t!("matched-your-title", title = &title),
+                TitleKind::TitleWithYear => t!("matched-title-year", title = &title),
+                TitleKind::ServiceSynonym => t!(
+                    "matched-service-title",
+                    service = model.service_name(),
+                    title = &title
+                ),
             }
         }
         MatchReason::Redirect {
             from,
             from_range: (_, last),
             ..
-        } => format!("Relations file ({} #{last})", state.title(*from)),
+        } => t!(
+            "matched-relations",
+            title = state.title(*from),
+            episode = *last
+        ),
         MatchReason::Numbering {
             from,
             from_range: (_, last),
             ..
-        } => format!("Your numbering ({} #{last})", state.title(*from)),
+        } => t!(
+            "matched-numbering",
+            title = state.title(*from),
+            episode = *last
+        ),
         MatchReason::NumberingOnce {
             from,
             from_range: (_, last),
-        } => format!("Suggested numbering, once ({} #{last})", state.title(*from)),
-        MatchReason::Manual => "Picked by you".into(),
+        } => t!(
+            "matched-numbering-once",
+            title = state.title(*from),
+            episode = *last
+        ),
+        MatchReason::Manual => t!("matched-manual"),
     }
 }
 
 /// One small labeled line of the tab.
-fn row(label: &'static str, value: String, cx: &App) -> impl IntoElement {
+fn row(label: String, value: String, cx: &App) -> impl IntoElement {
     h_flex()
         .gap_2()
         .items_start()
@@ -596,25 +624,25 @@ pub fn tab(model: &Entity<Model>, id: AnimeId, cx: &App) -> AnyElement {
     let watched = entry.map_or(0, |e| e.watched_episodes);
     let playing = media.episode.episode_number_range().map(|(_, last)| last);
     let heading = match (episode_label(media), total) {
-        (Some(n), Some(total)) => format!("Episode {n} of {total}"),
-        (Some(n), None) => format!("Episode {n}"),
-        (None, _) => "No episode number".into(),
+        (Some(n), Some(total)) => t!("home-episode-of", episode = n, total = total),
+        (Some(n), None) => t!("home-episode", episode = n),
+        (None, _) => t!("link-no-number"),
     };
     let muted = cx.theme().muted_foreground;
     let warning = cx.theme().warning;
 
     let mut details = Vec::new();
     if let Some(reason) = &media.matched {
-        details.push(("Matched by", matched_by(m, reason)));
+        details.push((t!("playing-matched-by"), matched_by(m, reason)));
     }
     details.push((
         match media.source {
-            Source::File(_) => "File",
-            Source::Title(_) => "Window",
+            Source::File(_) => t!("playing-file"),
+            Source::Title(_) => t!("playing-window"),
         },
         source_label(media),
     ));
-    details.push(("Player", media.player.clone()));
+    details.push((t!("playing-player"), media.player.clone()));
 
     v_flex()
         .gap_3()
@@ -659,7 +687,7 @@ pub fn tab(model: &Entity<Model>, id: AnimeId, cx: &App) -> AnyElement {
             Button::new("wrong-anime")
                 .xsmall()
                 .ghost()
-                .label("Wrong anime?")
+                .label(t!("playing-wrong-anime"))
                 .on_click(move |_, window, cx| {
                     link_picker::open(&model, link_picker::Target::NowPlaying, window, cx)
                 })

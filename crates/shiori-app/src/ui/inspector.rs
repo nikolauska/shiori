@@ -20,6 +20,7 @@ use gpui_component::{
     WindowExt as _, h_flex, v_flex,
 };
 use jiff::Timestamp;
+use shiori_app::t;
 use shiori_core::anime::{MAX_EPISODE_COUNT, is_stale};
 use shiori_core::entry::is_in_list;
 use shiori_core::recognition::normalize;
@@ -133,7 +134,7 @@ pub struct Inspector {
 
 impl Inspector {
     pub fn new(model: Entity<Model>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let text = |placeholder: &'static str, window: &mut Window, cx: &mut Context<Self>| {
+        let text = |placeholder: String, window: &mut Window, cx: &mut Context<Self>| {
             cx.new(|cx| InputState::new(window, cx).placeholder(placeholder))
         };
         let ratings: Vec<Choice<u8>> = format::ratings(model.read(cx).state())
@@ -151,14 +152,15 @@ impl Inspector {
             .collect();
         let bulk_score = cx.new(|cx| SelectState::new(ratings.clone(), None, window, cx));
         let score = cx.new(|cx| SelectState::new(ratings, None, window, cx));
-        let watched = text("0", window, cx);
-        let started = text("YYYY-MM-DD", window, cx);
-        let completed = text("YYYY-MM-DD", window, cx);
-        let rewatched = text("0", window, cx);
-        let notes = cx.new(|cx| TextareaState::new(window, cx).placeholder("Add a note…"));
+        let watched = text("0".into(), window, cx);
+        let started = text(t!("inspector-date-placeholder"), window, cx);
+        let completed = text(t!("inspector-date-placeholder"), window, cx);
+        let rewatched = text("0".into(), window, cx);
+        let notes = cx
+            .new(|cx| TextareaState::new(window, cx).placeholder(t!("inspector-note-placeholder")));
         let synonyms = cx.new(|cx| TextareaState::new(window, cx));
-        let folder = text("Folder of this anime's files", window, cx);
-        let display_title = text("Title to show instead of the service's", window, cx);
+        let folder = text(t!("inspector-folder-placeholder"), window, cx);
+        let display_title = text(t!("inspector-title-placeholder"), window, cx);
 
         let mut subscriptions = vec![
             cx.observe_in(&model, window, |this, model, window, cx| {
@@ -187,7 +189,7 @@ impl Inspector {
                     if let SelectEvent::Confirm(Some(score)) = event {
                         let score = *score;
                         let ids = this.bulk_in_list(cx);
-                        let label = format!("Scored {} anime", ids.len());
+                        let label = t!("undo-scored-many", count = ids.len());
                         actions::edit_all(&this.model, &ids, &label, cx, |e, _| e.score = score);
                         // Back to "keep each one's": the menu is an action,
                         // not a value the selection shares.
@@ -474,11 +476,11 @@ impl Inspector {
         let mut problem = None;
         match value(&self.watched, cx).parse::<u32>() {
             Ok(n) if n <= max => changed.watched_episodes = n,
-            _ => problem = Some(format!("Enter a number of episodes from 0 to {max}.")),
+            _ => problem = Some(t!("inspector-bad-episodes", max = max)),
         }
         match value(&self.rewatched, cx).parse::<u32>() {
             Ok(n) => changed.rewatched_times = n,
-            Err(_) => problem = Some("Enter the number of times rewatched.".to_owned()),
+            Err(_) => problem = Some(t!("inspector-bad-rewatched")),
         }
         for (date, input) in [
             (&mut changed.date_started, &self.started),
@@ -488,7 +490,7 @@ impl Inspector {
             let parsed = FuzzyDate::parse(&text);
             // An empty box is "no date"; anything else has to be readable.
             if !text.is_empty() && parsed.is_empty() {
-                problem = Some(format!("\"{text}\" is not a date (YYYY-MM-DD)."));
+                problem = Some(t!("inspector-bad-date", text = &text));
             } else {
                 *date = parsed;
             }
@@ -551,7 +553,7 @@ impl Inspector {
             files: false,
             directories: true,
             multiple: false,
-            prompt: Some("Select folder".into()),
+            prompt: Some(t!("inspector-select-folder").into()),
         });
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(Ok(Some(paths))) = paths.await
@@ -619,7 +621,7 @@ impl Inspector {
             .into_any_element()
     }
 
-    fn row(label: &'static str, control: impl IntoElement, cx: &App) -> impl IntoElement {
+    fn row(label: String, control: impl IntoElement, cx: &App) -> impl IntoElement {
         h_flex()
             .gap_2()
             .px_4()
@@ -674,13 +676,17 @@ impl Inspector {
             .flatten()
             .filter(|first| statuses.iter().all(|s| s == first));
         let summary = if in_list.is_empty() {
-            "None of them in your list".to_owned()
+            t!("bulk-none-in-list")
         } else if let Some(status) = common {
-            format!("All {}", format::status_label(status))
+            t!("bulk-all", status = format::status_label(status))
         } else if in_list.len() < ids.len() {
-            format!("{} of {} in your list", in_list.len(), ids.len())
+            t!(
+                "bulk-some-in-list",
+                count = in_list.len(),
+                total = ids.len()
+            )
         } else {
-            "Different statuses".to_owned()
+            t!("bulk-different")
         };
         let rewatching: Vec<AnimeId> = in_list
             .iter()
@@ -726,7 +732,11 @@ impl Inspector {
                 v_flex()
                     .min_w_0()
                     .gap_1()
-                    .child(div().font_semibold().child(format!("{count} selected")))
+                    .child(
+                        div()
+                            .font_semibold()
+                            .child(t!("bulk-selected", count = count)),
+                    )
                     .child(div().text_xs().text_color(muted).child(summary)),
             );
 
@@ -747,10 +757,10 @@ impl Inspector {
                 .on_click(move |clicked: &Vec<usize>, _, cx| {
                     if let Some(&status) = clicked.first().and_then(|&ix| ListStatus::SHOWN.get(ix))
                     {
-                        let label = format!(
-                            "Moved {} anime to {}",
-                            ids.len(),
-                            format::status_label(status)
+                        let label = t!(
+                            "undo-moved-many",
+                            count = ids.len(),
+                            status = format::status_label(status)
                         );
                         actions::edit_all(&model, &ids, &label, cx, |e, _| e.status = status);
                     }
@@ -762,9 +772,9 @@ impl Inspector {
             Button::new("bulk-stop-rewatching")
                 .small()
                 .outline()
-                .label(format!("Stop rewatching {}", rewatching.len()))
+                .label(t!("bulk-stop-rewatching", count = rewatching.len()))
                 .on_click(move |_, _, cx| {
-                    let label = format!("Stopped rewatching {} anime", rewatching.len());
+                    let label = t!("undo-stopped-rewatching", count = rewatching.len());
                     actions::edit_all(&model, &rewatching, &label, cx, |e, _| e.rewatching = false);
                 })
         });
@@ -774,7 +784,7 @@ impl Inspector {
             Button::new("bulk-remove")
                 .small()
                 .danger()
-                .label(format!("Remove {in_list_count} from list"))
+                .label(t!("bulk-remove", count = in_list_count))
                 .on_click(move |_, window, cx| {
                     actions::confirm_remove(&model, in_list.clone(), &titles, window, cx)
                 })
@@ -790,24 +800,23 @@ impl Inspector {
                     .child(div().px_4().py_1().child(status))
                     .when(in_list_count > 0, |list| {
                         list.child(Self::row(
-                            "Score",
+                            t!("inspector-score"),
                             div().w_40().child(
                                 Select::new(&self.bulk_score)
                                     .small()
-                                    .placeholder("Keep each one's"),
+                                    .placeholder(t!("bulk-keep-score")),
                             ),
                             cx,
                         ))
                     })
                     .when_some(stop_rewatching, |list, button| {
-                        list.child(Self::row("Rewatching", button, cx))
+                        list.child(Self::row(t!("inspector-rewatching"), button, cx))
                     })
                     .child(div().px_4().pt_2().text_xs().text_color(muted).child(
                         if in_list_count < count {
-                            "Choosing a status adds the ones not in your list. \
-                                 Score and removal apply to those in it."
+                            t!("bulk-note-partial")
                         } else {
-                            "Changes apply to all of them and undo as one."
+                            t!("bulk-note-all")
                         },
                     ))
                     .children(remove.map(|button| h_flex().px_4().pt_3().child(button))),
@@ -837,7 +846,7 @@ impl Inspector {
         .collect::<Vec<_>>()
         .join(" · ");
         let muted = cx.theme().muted_foreground;
-        let add_label = format!("Add to {}", format::status_label(status));
+        let add_label = t!("up-next-add", status = format::status_label(status));
         Some(
             h_flex()
                 .mx_4()
@@ -862,7 +871,7 @@ impl Inspector {
                         .flex_1()
                         .min_w_0()
                         .gap_0p5()
-                        .child(div().text_xs().text_color(muted).child("Up next"))
+                        .child(div().text_xs().text_color(muted).child(t!("up-next")))
                         .child(div().text_sm().font_semibold().truncate().child(title))
                         .child(div().text_xs().text_color(muted).truncate().child(meta))
                         .child(
@@ -886,7 +895,7 @@ impl Inspector {
                                     Button::new("up-next-show")
                                         .xsmall()
                                         .ghost()
-                                        .label("Show")
+                                        .label(t!("up-next-show"))
                                         .on_click(cx.listener(move |this, _, window, cx| {
                                             open(&this.model, sequel, window, cx)
                                         })),
@@ -898,7 +907,7 @@ impl Inspector {
                         .xsmall()
                         .ghost()
                         .icon(IconName::Close)
-                        .tooltip("Don't suggest it again")
+                        .tooltip(t!("up-next-dismiss"))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.model
                                 .update(cx, |model, cx| model.dismiss_sequel(completed, cx))
@@ -961,8 +970,8 @@ impl Inspector {
         // rather than offering the score that is already set.
         let hover = self.score_hover.filter(|&star| star <= max);
         let label = match hover {
-            Some(star) if star == lit => "Clear score".to_owned(),
-            Some(star) => format!("Set to {}", star_label(star)),
+            Some(star) if star == lit => t!("score-clear"),
+            Some(star) => t!("score-set", score = star_label(star)),
             // Empty stars already say "no score".
             None if score == 0 => String::new(),
             None if named => named_label,
@@ -1017,7 +1026,7 @@ impl Inspector {
             return v_flex()
                 .gap_2()
                 .p_4()
-                .child(widgets::section_label("Add to your list", cx))
+                .child(widgets::section_label(t!("inspector-add-to-list"), cx))
                 .child(self.status_buttons(None, cx))
                 .into_any_element();
         };
@@ -1069,15 +1078,19 @@ impl Inspector {
                 .gap_1()
                 .child(div().w(px(120.)).child(Input::new(input).small()))
                 .when(date.is_empty(), |row| {
-                    row.child(Button::new(id).xsmall().ghost().label("Today").on_click(
-                        cx.listener(move |this, _, window, cx| {
-                            // The user's own day, not Japan's: this is
-                            // when they started or finished, not an
-                            // airing date.
-                            let today = FuzzyDate::from(jiff::ZonedDateTime::now().date());
-                            this.save(window, cx, |e| set(e, today));
-                        }),
-                    ))
+                    row.child(
+                        Button::new(id)
+                            .xsmall()
+                            .ghost()
+                            .label(t!("inspector-today"))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                // The user's own day, not Japan's: this is
+                                // when they started or finished, not an
+                                // airing date.
+                                let today = FuzzyDate::from(jiff::ZonedDateTime::now().date());
+                                this.save(window, cx, |e| set(e, today));
+                            })),
+                    )
                 })
         };
         let started = date_field(
@@ -1099,8 +1112,8 @@ impl Inspector {
             .child(
                 Switch::new("rewatching")
                     .checked(entry.rewatching)
-                    .label("Now")
-                    .tooltip("Rewatching it now")
+                    .label(t!("inspector-rewatch-now"))
+                    .tooltip(t!("inspector-rewatch-now-tip"))
                     .on_click(cx.listener(|this, checked: &bool, window, cx| {
                         let checked = *checked;
                         this.save(window, cx, |e| e.rewatching = checked);
@@ -1110,12 +1123,17 @@ impl Inspector {
                 h_flex()
                     .gap_1()
                     .child(div().w(px(44.)).child(Input::new(&self.rewatched).small()))
-                    .child(div().text_xs().text_color(muted).child("before")),
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(muted)
+                            .child(t!("inspector-times-before")),
+                    ),
             );
         let next = entry.watched_episodes + 1;
         let play_label = match total {
-            Some(n) if next > n => "Play".to_owned(),
-            _ => format!("Play ep {next}"),
+            Some(n) if next > n => t!("menu-play"),
+            _ => t!("inspector-play-episode", episode = next),
         };
         let saved = self.saved_shown.then(|| {
             h_flex()
@@ -1123,7 +1141,7 @@ impl Inspector {
                 .text_xs()
                 .text_color(cx.theme().success)
                 .child(Icon::new(IconName::Check).xsmall())
-                .child("Saved")
+                .child(t!("inspector-saved"))
         });
         v_flex()
             .py_2()
@@ -1138,13 +1156,17 @@ impl Inspector {
                     .then(|| self.render_up_next(id, cx))
                     .flatten(),
             )
-            .child(Self::row("Episodes", stepper, cx))
-            .child(Self::row("Score", self.score_control(entry.score, cx), cx))
-            .child(Self::row("Started", started, cx))
-            .child(Self::row("Completed", completed, cx))
-            .child(Self::row("Rewatching", rewatch, cx))
+            .child(Self::row(t!("inspector-episodes"), stepper, cx))
             .child(Self::row(
-                "Notes",
+                t!("inspector-score"),
+                self.score_control(entry.score, cx),
+                cx,
+            ))
+            .child(Self::row(t!("inspector-started"), started, cx))
+            .child(Self::row(t!("inspector-completed"), completed, cx))
+            .child(Self::row(t!("inspector-rewatching"), rewatch, cx))
+            .child(Self::row(
+                t!("inspector-notes"),
                 div().h(px(64.)).child(Textarea::new(&self.notes)),
                 cx,
             ))
@@ -1170,7 +1192,7 @@ impl Inspector {
                             .ghost()
                             .icon(IconName::ExternalLink)
                             .label(catalog.name())
-                            .tooltip(format!("Open on {}", catalog.name()))
+                            .tooltip(t!("inspector-open-on", service = catalog.name()))
                             .on_click(move |_, _, cx| cx.open_url(&anime_page_url(catalog, id))),
                     )
                     .child(div().flex_1())
@@ -1203,9 +1225,7 @@ impl Inspector {
         let episodes = anime
             .episode_count
             .map_or("?".to_owned(), |n| n.to_string());
-        let length = anime
-            .episode_length
-            .map_or("?".to_owned(), |m| format!("{m} min"));
+        let length = anime.episode_length.map_or("?".to_owned(), format::minutes);
         let average = if anime.score > 0.0 {
             h_flex()
                 .gap_1()
@@ -1214,16 +1234,24 @@ impl Inspector {
                         .small()
                         .text_color(theme.yellow),
                 )
-                .child(format!("{:.1}", anime.score))
+                .child(shiori_app::i18n::decimal(f64::from(anime.score), 1))
                 .into_any_element()
         } else {
             div().text_color(muted).child("–").into_any_element()
         };
         let stats = h_flex()
             .gap_2()
-            .child(widgets::stat_tile(episodes, "episodes", cx))
-            .child(widgets::stat_tile(length, "each", cx))
-            .child(widgets::stat_tile(average, "average", cx));
+            .child(widgets::stat_tile(
+                episodes,
+                t!("inspector-tile-episodes"),
+                cx,
+            ))
+            .child(widgets::stat_tile(length, t!("inspector-tile-each"), cx))
+            .child(widgets::stat_tile(
+                average,
+                t!("inspector-tile-average"),
+                cx,
+            ));
 
         let today = format::today_in_japan();
         let airing = format::airing_label(anime, today);
@@ -1245,7 +1273,7 @@ impl Inspector {
         let tags = (!anime.tags.is_empty()).then(|| {
             v_flex()
                 .gap_1p5()
-                .child(widgets::section_label("Tags", cx))
+                .child(widgets::section_label(t!("inspector-tags"), cx))
                 .child(
                     h_flex()
                         .flex_wrap()
@@ -1274,7 +1302,7 @@ impl Inspector {
         let genres = (!anime.genres.is_empty()).then(|| {
             v_flex()
                 .gap_1p5()
-                .child(widgets::section_label("Genres", cx))
+                .child(widgets::section_label(t!("inspector-genres"), cx))
                 .child(
                     h_flex().flex_wrap().gap_1p5().children(
                         anime
@@ -1298,7 +1326,7 @@ impl Inspector {
         let synopsis = (!synopsis.trim().is_empty()).then(|| {
             v_flex()
                 .gap_1()
-                .child(widgets::section_label("Synopsis", cx))
+                .child(widgets::section_label(t!("inspector-synopsis"), cx))
                 .child(div().text_sm().child(synopsis))
                 .when(long, |section| {
                     section.child(
@@ -1308,9 +1336,9 @@ impl Inspector {
                             .cursor_pointer()
                             .text_color(style::accent(cx))
                             .child(if self.synopsis_open {
-                                "Show less"
+                                t!("inspector-show-less")
                             } else {
-                                "Show more"
+                                t!("inspector-show-more")
                             })
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.synopsis_open = !this.synopsis_open;
@@ -1334,19 +1362,23 @@ impl Inspector {
                 .collect();
             let others = match others.len() {
                 0 => String::new(),
-                1 | 2 => format!(
-                    "with {}",
-                    others
+                1 | 2 => t!(
+                    "inspector-with",
+                    names = others
                         .iter()
                         .map(|s| s.as_str())
                         .collect::<Vec<_>>()
                         .join(", ")
                 ),
-                n => format!("with {}, {} +{}", others[0], others[1], n - 2),
+                n => t!(
+                    "inspector-with-more",
+                    names = format!("{}, {}", others[0], others[1]),
+                    count = n - 2
+                ),
             };
             v_flex()
                 .gap_1()
-                .child(widgets::section_label("Made by", cx))
+                .child(widgets::section_label(t!("inspector-made-by"), cx))
                 .child(
                     h_flex()
                         .gap_2()
@@ -1359,7 +1391,7 @@ impl Inspector {
         let also_known = (!alternatives.is_empty()).then(|| {
             v_flex()
                 .gap_1()
-                .child(widgets::section_label("Also known as", cx))
+                .child(widgets::section_label(t!("inspector-aka"), cx))
                 .child(
                     div()
                         .text_xs()
@@ -1398,7 +1430,7 @@ impl Inspector {
             div()
                 .text_xs()
                 .text_color(cx.theme().muted_foreground)
-                .child(format!("Linked: {list}")),
+                .child(t!("inspector-linked", titles = &list)),
         )
     }
 
@@ -1410,7 +1442,7 @@ impl Inspector {
         let text = state
             .numbering
             .of(id)
-            .map(|s| format!("Numbered with {} anime", s.entries.len()));
+            .map(|s| t!("inspector-numbered-with", count = s.entries.len()));
         let model = self.model.clone();
         Some(
             v_flex()
@@ -1426,7 +1458,7 @@ impl Inspector {
                     h_flex().child(
                         Button::new("numbering")
                             .small()
-                            .label("Episode numbering...")
+                            .label(t!("library-numbering"))
                             .on_click(move |_, window, cx| {
                                 numbering_editor::open_for_anime(&model, id, None, window, cx)
                             }),
@@ -1444,20 +1476,35 @@ impl Inspector {
                 div()
                     .text_xs()
                     .text_color(muted)
-                    .child("Alternative titles, one per line"),
+                    .child(t!("inspector-synonyms")),
             )
             .child(div().h(px(80.)).child(Textarea::new(&self.synonyms)))
             .children(self.linked_titles(cx))
-            .child(div().text_xs().text_color(muted).child("Folder"))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(muted)
+                    .child(t!("library-folder")),
+            )
             .child(
                 h_flex()
                     .gap_2()
                     .child(div().flex_1().child(Input::new(&self.folder).small()))
-                    .child(Button::new("browse").small().label("Browse...").on_click(
-                        cx.listener(|this, _, window, cx| this.browse_folder(window, cx)),
-                    )),
+                    .child(
+                        Button::new("browse")
+                            .small()
+                            .label(t!("inspector-browse"))
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.browse_folder(window, cx)),
+                            ),
+                    ),
             )
-            .child(div().text_xs().text_color(muted).child("Display title"))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(muted)
+                    .child(t!("inspector-display-title")),
+            )
             .child(Input::new(&self.display_title).small())
             .children(self.numbering_row(cx))
             .into_any_element()
@@ -1471,11 +1518,15 @@ pub fn badge(state: &shiori_app::state::AppState, id: AnimeId, cx: &App) -> Opti
     // "New" and "airing" badges share the calm accent tint: small text on
     // the bright gradient was hard to read.
     let text = if new > 0 {
-        format!("{new} new")
+        t!("badge-new", count = new)
     } else {
         let time = anime.next_episode_time?;
         let when = airing_label(time, Timestamp::now(), &jiff::tz::TimeZone::system());
-        format!("Ep {} {when}", anime.last_aired_episode + 1)
+        t!(
+            "inspector-next-airing",
+            episode = anime.last_aired_episode + 1,
+            when = when
+        )
     };
     Some(
         div()
@@ -1506,7 +1557,7 @@ impl Render for Inspector {
                 .justify_center()
                 .text_sm()
                 .text_color(cx.theme().muted_foreground)
-                .child("Select an anime to see it here.")
+                .child(t!("inspector-empty"))
                 .into_any_element();
         };
         // The Now playing tab exists only while this anime is playing; when
@@ -1532,10 +1583,12 @@ impl Render for Inspector {
                     .small()
                     .px_3()
                     .selected_index(self.tab)
-                    .child(Tab::new().label("List"))
-                    .child(Tab::new().label("Details"))
-                    .child(Tab::new().label("Settings"))
-                    .when(playing, |tabs| tabs.child(Tab::new().label("Now playing")))
+                    .child(Tab::new().label(t!("main-list")))
+                    .child(Tab::new().label(t!("menu-details")))
+                    .child(Tab::new().label(t!("menu-settings")))
+                    .when(playing, |tabs| {
+                        tabs.child(Tab::new().label(t!("inspector-now-playing")))
+                    })
                     .on_click(cx.listener(|this, ix: &usize, _, cx| {
                         this.tab = *ix;
                         cx.notify();

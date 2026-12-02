@@ -24,6 +24,7 @@ mod tracker;
 mod tray;
 mod widgets;
 
+use shiori_app::t;
 use std::time::Duration;
 
 use anyhow::Result;
@@ -34,6 +35,7 @@ use gpui::{
 use gpui_component::{Root, Theme, ThemeMode};
 use shiori_store::{ColorScheme, WindowGeometry};
 
+use shiori_app::i18n;
 use shiori_app::single_instance::Request;
 use shiori_app::startup::Context as Startup;
 use shiori_app::state::AppEvent;
@@ -74,6 +76,11 @@ struct TrayGlobal(tray::Tray);
 impl gpui::Global for TrayGlobal {}
 
 pub fn run(startup: Startup, instance: Option<UnboundedReceiver<Request>>) -> Result<()> {
+    // Only the UI is translated; the command-line mode stays in English,
+    // so this is set here rather than when the settings load.
+    i18n::set_language(i18n::language_for_setting(
+        startup.state.settings.language.as_deref(),
+    ));
     let model = Model::new(startup)?;
     let app = gpui_platform::application().with_assets(icons::Assets);
     app.run(move |cx: &mut App| {
@@ -391,11 +398,13 @@ fn start_tracking(model: &Entity<Model>, cx: &mut App) {
             if active {
                 return;
             }
-            let body = format!(
-                "{title}: episode {} is ahead of your progress ({}).",
-                state.episode, state.previous_episode
+            let body = t!(
+                "confirm-update-body",
+                title = title,
+                episode = state.episode,
+                previous = state.previous_episode,
             );
-            notify("Confirm list update", body);
+            notify(t!("confirm-update"), body);
         }));
         model.start_tracking(cx);
     });

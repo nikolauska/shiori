@@ -4,6 +4,7 @@
 //! calls on the network thread instead and apply the answers on the main
 //! thread, using the same `AppState` methods.
 
+use crate::t;
 use anyhow::Result;
 use shiori_sync::queue::{Request, Step};
 use shiori_sync::sync::{SyncAction, SyncState, sync_action};
@@ -36,16 +37,16 @@ pub async fn synchronize<S: Service>(
         });
         match action {
             SyncAction::NotSetUp => {
-                report.status(&format!("No {name} account is set up."));
+                report.status(&t!("sync-no-account", service = name));
                 return Ok(());
             }
             SyncAction::Authenticate => {
-                report.status(&format!("Authenticating with {name}..."));
+                report.status(&t!("sync-authenticating", service = name));
                 match service.authenticate(account).await {
                     Ok(info) => {
                         let events = state.apply_sign_in(&info);
                         report.events(state, &events);
-                        report.status(&format!("Logged in as {}.", info.username));
+                        report.status(&t!("sync-logged-in", user = &info.username));
                     }
                     Err(error) => {
                         let events = state.apply_service_error(&error);
@@ -62,7 +63,7 @@ pub async fn synchronize<S: Service>(
                 // service changed elsewhere shows up too.
             }
             SyncAction::FetchList => {
-                report.status(&format!("Synchronizing with {name}..."));
+                report.status(&t!("sync-synchronizing", service = name));
                 let progress = |done: u64, total: u64| {
                     if total > 0 {
                         tracing::debug!("{done} of {total} bytes");
@@ -104,15 +105,15 @@ pub async fn process_queue<S: Service>(
         let title = state.title(request.anime_id());
         let answer = match &request {
             Request::Add { entry, dirty } => {
-                report.status(&format!("Adding to list... ({title})"));
+                report.status(&t!("sync-adding", title = &title));
                 service.add_entry(account, entry, *dirty).await
             }
             Request::Update { entry, dirty } => {
-                report.status(&format!("Updating list entry... ({title})"));
+                report.status(&t!("sync-updating", title = &title));
                 service.update_entry(account, entry, *dirty).await
             }
             Request::Delete { entry } => {
-                report.status(&format!("Deleting list entry... ({title})"));
+                report.status(&t!("sync-deleting", title = &title));
                 service.delete_entry(account, entry).await.map(|()| None)
             }
         };

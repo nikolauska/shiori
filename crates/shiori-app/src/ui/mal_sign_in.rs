@@ -2,6 +2,7 @@
 //! address catches the code, and pasting the address is the fallback
 //! (decision I35, mockup 2 of the MyAnimeList UI).
 
+use shiori_app::t;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -29,7 +30,7 @@ pub fn open(model: &Entity<Model>, window: &mut Window, cx: &mut App) {
     let view = cx.new(|cx| SignIn::new(model.clone(), window, cx));
     window.open_dialog(cx, move |dialog, _, _| {
         dialog
-            .title("Sign in to MyAnimeList")
+            .title(t!("mal-title"))
             .w(px(440.))
             .child(view.clone())
     });
@@ -170,41 +171,40 @@ impl Render for SignIn {
             theme.success,
             theme.danger,
         );
-        let (icon, title, detail): (gpui::AnyElement, SharedString, SharedString) = match &self
-            .phase
-        {
-            Phase::Waiting if self.no_listener.is_some() => (
-                Icon::new(IconName::TriangleAlert)
-                    .text_color(theme.warning)
-                    .into_any_element(),
-                "Shiori couldn't listen for MyAnimeList's answer".into(),
-                "Approve Shiori in the browser, then paste the address it ends up on below.".into(),
-            ),
-            Phase::Waiting => (
-                Spinner::new().into_any_element(),
-                "Waiting for MyAnimeList…".into(),
-                "Approve Shiori in the browser tab that just opened.".into(),
-            ),
-            Phase::Exchanging => (
-                Spinner::new().into_any_element(),
-                "Signing in…".into(),
-                "MyAnimeList answered; checking the account.".into(),
-            ),
-            Phase::Done(name) => (
-                Icon::new(IconName::CircleCheck)
-                    .text_color(success)
-                    .into_any_element(),
-                format!("Logged in as {name}.").into(),
-                "Your MyAnimeList list is being synchronized.".into(),
-            ),
-            Phase::Failed(message) => (
-                Icon::new(IconName::CircleX)
-                    .text_color(danger)
-                    .into_any_element(),
-                "Could not sign in".into(),
-                message.clone().into(),
-            ),
-        };
+        let (icon, title, detail): (gpui::AnyElement, SharedString, SharedString) =
+            match &self.phase {
+                Phase::Waiting if self.no_listener.is_some() => (
+                    Icon::new(IconName::TriangleAlert)
+                        .text_color(theme.warning)
+                        .into_any_element(),
+                    t!("mal-no-listener").into(),
+                    t!("mal-no-listener-detail").into(),
+                ),
+                Phase::Waiting => (
+                    Spinner::new().into_any_element(),
+                    t!("mal-waiting").into(),
+                    t!("mal-waiting-detail").into(),
+                ),
+                Phase::Exchanging => (
+                    Spinner::new().into_any_element(),
+                    t!("mal-signing-in").into(),
+                    t!("mal-signing-in-detail").into(),
+                ),
+                Phase::Done(name) => (
+                    Icon::new(IconName::CircleCheck)
+                        .text_color(success)
+                        .into_any_element(),
+                    t!("sync-logged-in", user = name).into(),
+                    t!("mal-done-detail").into(),
+                ),
+                Phase::Failed(message) => (
+                    Icon::new(IconName::CircleX)
+                        .text_color(danger)
+                        .into_any_element(),
+                    t!("mal-failed").into(),
+                    message.clone().into(),
+                ),
+            };
         let header = h_flex()
             .gap_3()
             .items_center()
@@ -225,7 +225,7 @@ impl Render for SignIn {
                     Button::new("open-again")
                         .small()
                         .icon(IconName::ExternalLink)
-                        .label("Open the page again")
+                        .label(t!("mal-open-again"))
                         .on_click(move |_, _, cx| cx.open_url(&url)),
                 )
             })
@@ -233,7 +233,7 @@ impl Render for SignIn {
                 row.child(
                     Button::new("retry")
                         .small()
-                        .label("Start over")
+                        .label(t!("mal-start-over"))
                         .on_click(cx.listener(|this, _, _, cx| this.retry(cx))),
                 )
             });
@@ -246,7 +246,7 @@ impl Render for SignIn {
                 } else {
                     IconName::ChevronRight
                 })
-                .label("Didn't work?")
+                .label(t!("mal-didnt-work"))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.show_paste = !this.show_paste;
                     cx.notify();
@@ -269,7 +269,7 @@ impl Render for SignIn {
                                 Button::new("paste-sign-in")
                                     .small()
                                     .primary()
-                                    .label("Sign in")
+                                    .label(t!("mal-sign-in"))
                                     .on_click(cx.listener(|this, _, _, cx| this.submit_paste(cx))),
                             ),
                         )
@@ -286,7 +286,11 @@ impl Render for SignIn {
                     Button::new("close")
                         .when(done, |b| b.primary())
                         .when(!done, |b| b.ghost())
-                        .label(if done { "Done" } else { "Cancel" })
+                        .label(if done {
+                            t!("mal-done")
+                        } else {
+                            t!("menu-cancel")
+                        })
                         .on_click(|_, window, cx| window.close_dialog(cx)),
                 ),
             )
@@ -304,10 +308,10 @@ impl Model {
         done: impl FnOnce(Result<String, String>, &mut App) + 'static,
     ) {
         let Some(service) = self.service().as_myanimelist().cloned() else {
-            cx.defer(|cx| done(Err("MyAnimeList is not the active service.".into()), cx));
+            cx.defer(|cx| done(Err(t!("mal-not-active")), cx));
             return;
         };
-        self.set_status("Authenticating with MyAnimeList...", cx);
+        self.set_status(t!("mal-authenticating"), cx);
         self.request(
             async move {
                 let tokens = service.exchange_code(&code, &verifier).await?;
@@ -323,7 +327,7 @@ impl Model {
             move |this, result: Result<_, shiori_sync::ServiceError>, cx| match result {
                 Ok((tokens, info)) => {
                     if let Err(error) = this.startup.store_tokens(&tokens) {
-                        let message = format!("Could not store the token: {error:#}");
+                        let message = t!("error-store-token", error = format!("{error:#}"));
                         this.set_error(message.clone(), cx);
                         cx.defer(move |cx| done(Err(message), cx));
                         return;
@@ -332,7 +336,7 @@ impl Model {
                     if let Err(error) = this.startup.save_accounts() {
                         tracing::error!("Could not save accounts: {error:#}");
                     }
-                    this.set_status(format!("Logged in as {}.", info.username), cx);
+                    this.set_status(t!("sync-logged-in", user = &info.username), cx);
                     this.emit(events, cx);
                     this.synchronize(cx);
                     let name = info.username;

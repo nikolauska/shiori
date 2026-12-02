@@ -1,6 +1,7 @@
 //! Where the list lives: on this computer only, or in an account on the
 //! list service. The first-start question and moving the list later.
 
+use shiori_app::t;
 use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder as _;
@@ -39,19 +40,26 @@ impl Model {
     /// list or from another service's account.
     pub fn use_account(&mut self, service: ServiceId, cx: &mut Context<Self>) -> bool {
         if self.syncing {
-            self.set_error("Wait for synchronization to finish.", cx);
+            self.set_error(t!("status-wait-sync"), cx);
             return false;
         }
         if let Err(error) = self.startup.use_account(service) {
             tracing::error!("Could not open the list: {error:#}");
-            self.set_error(format!("Could not open the list: {error:#}"), cx);
+            self.set_error(t!("error-open-list", error = format!("{error:#}")), cx);
             return false;
         }
         if let Err(error) = self.rebuild_clients() {
-            self.set_error(format!("Could not reach {}: {error:#}", service.name()), cx);
+            self.set_error(
+                t!(
+                    "error-reach",
+                    service = service.name(),
+                    error = format!("{error:#}")
+                ),
+                cx,
+            );
         }
         self.list_replaced(cx);
-        self.set_status(format!("Using your {} list.", service.name()), cx);
+        self.set_status(t!("location-using", service = service.name()), cx);
         if self.state().settings.sync_enabled && self.account().token.is_some() {
             self.synchronize(cx);
         }
@@ -62,11 +70,11 @@ impl Model {
     /// a public list can still be read.
     pub fn sign_out(&mut self, cx: &mut Context<Self>) {
         if self.syncing {
-            self.set_error("Wait for synchronization to finish.", cx);
+            self.set_error(t!("status-wait-sync"), cx);
             return;
         }
         if let Err(error) = self.startup.forget_tokens() {
-            self.set_error(format!("Could not remove the token: {error:#}"), cx);
+            self.set_error(t!("error-remove-token", error = format!("{error:#}")), cx);
             return;
         }
         if let Some(service) = self.service().as_myanimelist() {
@@ -75,7 +83,7 @@ impl Model {
         self.startup.state.signed_in = false;
         let name = self.service_name();
         self.emit(vec![AppEvent::AuthenticationChanged(false)], cx);
-        self.set_status(format!("Signed out of {name}."), cx);
+        self.set_status(t!("location-signed-out", service = name), cx);
     }
 
     /// Opens the list kept at `to` in place of the current one.
@@ -83,23 +91,23 @@ impl Model {
         // A queue answer arriving after the move would land in the other
         // list's queue.
         if self.syncing {
-            self.set_error("Wait for synchronization to finish.", cx);
+            self.set_error(t!("status-wait-sync"), cx);
             return;
         }
         if let Err(error) = self.startup.move_list(to, copy) {
             tracing::error!("Could not open the list: {error:#}");
-            self.set_error(format!("Could not open the list: {error:#}"), cx);
+            self.set_error(t!("error-open-list", error = format!("{error:#}")), cx);
             return;
         }
         self.list_replaced(cx);
         let service = self.service_name();
         match to {
             ListLocation::Local => {
-                self.set_status("Your list is now kept on this computer.", cx);
+                self.set_status(t!("location-now-local"), cx);
                 self.local_upkeep(cx);
             }
             ListLocation::Account => {
-                self.set_status(format!("Using your {service} list."), cx);
+                self.set_status(t!("location-using", service = service), cx);
                 if self.state().settings.sync_enabled {
                     self.synchronize(cx);
                 }
@@ -144,7 +152,7 @@ impl Model {
             // other copy of the list.
             Err(error) => {
                 tracing::error!("Could not back up the list: {error:#}");
-                self.set_error(format!("Could not back up your list: {error:#}"), cx);
+                self.set_error(t!("error-backup", error = format!("{error:#}")), cx);
             }
         }
     }
@@ -157,7 +165,7 @@ impl Model {
             return;
         }
         self.pending_upload = true;
-        self.set_status("Uploading the list from this computer...", cx);
+        self.set_status(t!("location-uploading"), cx);
         // A sync already running picks the upload up at its fetch.
         if !self.syncing {
             self.synchronize(cx);
@@ -171,10 +179,7 @@ impl Model {
             Ok(loaded) => loaded,
             Err(error) => {
                 tracing::error!("Could not read the local list: {error:#}");
-                self.set_error(
-                    format!("Could not read the list on this computer: {error:#}"),
-                    cx,
-                );
+                self.set_error(t!("error-read-local", error = format!("{error:#}")), cx);
                 return false;
             }
         };
@@ -196,18 +201,28 @@ impl Model {
             Ok((merged, events)) => {
                 self.emit(events, cx);
                 let service = self.service_name();
-                let left_out = match skipped.len() {
-                    0 => String::new(),
-                    1 => format!(" Not on {service}: {}.", skipped[0]),
-                    n => format!(" {n} anime are not on {service}."),
-                };
-                self.set_status(
-                    format!(
-                        "Uploading to {service}: {} new, {} updated.{left_out}",
-                        merged.added, merged.updated
-                    ),
-                    cx,
+                let mut text = t!(
+                    "location-uploaded",
+                    service = &service,
+                    added = merged.added,
+                    updated = merged.updated
                 );
+                match skipped.len() {
+                    0 => {}
+                    1 => {
+                        text.push(' ');
+                        text.push_str(&t!(
+                            "location-not-on-one",
+                            service = &service,
+                            title = &skipped[0]
+                        ));
+                    }
+                    n => {
+                        text.push(' ');
+                        text.push_str(&t!("location-not-on-many", service = &service, count = n));
+                    }
+                }
+                self.set_status(text, cx);
                 merged.added + merged.updated > 0
             }
             Err(error) => {
@@ -220,10 +235,10 @@ impl Model {
     /// Saves a backup where the user chose.
     pub fn back_up_to(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         match self.startup.state.back_up(&path) {
-            Ok(()) => self.saved("Backed up your list", &path, None, cx),
+            Ok(()) => self.saved(&t!("location-backed-up"), &path, None, cx),
             Err(error) => {
                 tracing::error!("Could not back up to {}: {error:#}", path.display());
-                self.set_error(format!("Could not back up your list: {error:#}"), cx);
+                self.set_error(t!("error-backup", error = format!("{error:#}")), cx);
             }
         }
     }
@@ -239,7 +254,10 @@ impl Model {
     ) {
         let folder = path.parent().map(PathBuf::from).unwrap_or_default();
         let detail = detail.unwrap_or_else(|| file_name(path));
-        self.set_status(format!("{title}: {}.", file_name(path)), cx);
+        self.set_status(
+            t!("location-saved", what = title, file = file_name(path)),
+            cx,
+        );
         cx.emit(super::model::UiRequest::Saved {
             title: title.to_owned().into(),
             detail: detail.into(),
@@ -256,17 +274,17 @@ impl Model {
         let saved = backup::before_restore(&self.startup.folders.backups());
         if let Err(error) = self.state().back_up(&saved) {
             tracing::error!("Could not save the list before restoring: {error:#}");
-            self.set_error(format!("Could not save your list first: {error:#}"), cx);
+            self.set_error(t!("error-save-first", error = format!("{error:#}")), cx);
             return;
         }
         match self.startup.state.restore(&path) {
             Ok(()) => {
                 self.list_replaced(cx);
-                self.set_status(format!("Restored your list from {}.", file_name(&path)), cx);
+                self.set_status(t!("location-restored", file = file_name(&path)), cx);
             }
             Err(error) => {
                 tracing::error!("Could not restore {}: {error:#}", path.display());
-                self.set_error(format!("Could not restore: {error:#}"), cx);
+                self.set_error(t!("error-restore", error = format!("{error:#}")), cx);
             }
         }
     }
@@ -287,12 +305,12 @@ impl Model {
         );
         if ids.is_empty() {
             if asked {
-                self.set_status("Anime data is up to date.", cx);
+                self.set_status(t!("location-data-current"), cx);
             }
             return;
         }
         if asked {
-            self.set_status(format!("Refreshing {} anime...", ids.len()), cx);
+            self.set_status(t!("location-refreshing", count = ids.len()), cx);
         }
         self.refreshing = true;
         self.refresh_batch(ids, 0, asked, cx);
@@ -320,7 +338,7 @@ impl Model {
                     if rest.is_empty() {
                         this.refreshing = false;
                         if asked {
-                            this.set_status(format!("Refreshed {done} anime."), cx);
+                            this.set_status(t!("location-refreshed", count = done), cx);
                         }
                     } else {
                         this.refresh_batch(rest, done, asked, cx);
@@ -330,7 +348,7 @@ impl Model {
                     this.refreshing = false;
                     tracing::warn!("Could not refresh anime data: {error}");
                     if asked {
-                        this.set_error(format!("Could not refresh anime data: {error}"), cx);
+                        this.set_error(t!("error-refresh", error = error.to_string()), cx);
                     }
                 }
             },
@@ -386,15 +404,19 @@ pub fn file_name(path: &std::path::Path) -> String {
 /// When the newest automatic backup was made, for Settings and the sidebar.
 pub fn backed_up(last: Option<jiff::civil::Date>) -> String {
     let Some(last) = last else {
-        return "Not backed up yet".to_owned();
+        return t!("backup-never");
     };
     let today = jiff::ZonedDateTime::now().date();
     if last == today {
-        "Backed up today".to_owned()
+        t!("backup-today")
     } else if last.tomorrow().ok() == Some(today) {
-        "Backed up yesterday".to_owned()
+        t!("backup-yesterday")
     } else {
-        format!("Backed up {}", last.strftime("%-d %b %Y"))
+        t!(
+            "backup-on",
+            date = super::format::day_month(last),
+            year = last.year().to_string()
+        )
     }
 }
 
@@ -423,10 +445,16 @@ struct Card {
     run: Run,
 }
 
-fn card(icon: AppIcon, title: &str, hint: impl Into<String>, primary: bool, run: Run) -> Card {
+fn card(
+    icon: AppIcon,
+    title: impl Into<String>,
+    hint: impl Into<String>,
+    primary: bool,
+    run: Run,
+) -> Card {
     Card {
         icon,
-        title: title.to_owned(),
+        title: title.into(),
         hint: hint.into(),
         primary,
         run,
@@ -443,7 +471,7 @@ fn stat(icon: AppIcon, value: impl Into<String>, label: impl Into<String>) -> St
 
 /// A question answered by clicking a card. Stats show what is at stake;
 /// two of them are joined by an arrow, as "from → to".
-fn ask(title: &'static str, stats: Vec<Stat>, cards: Vec<Card>, window: &mut Window, cx: &mut App) {
+fn ask(title: String, stats: Vec<Stat>, cards: Vec<Card>, window: &mut Window, cx: &mut App) {
     let stats = Rc::new(stats);
     let cards = Rc::new(cards);
     window.open_dialog(cx, move |dialog, _, cx| {
@@ -520,7 +548,7 @@ fn ask(title: &'static str, stats: Vec<Stat>, cards: Vec<Card>, window: &mut Win
                 })
         });
         dialog
-            .title(title)
+            .title(title.clone())
             .width(px(440.))
             .child(
                 v_flex()
@@ -534,7 +562,7 @@ fn ask(title: &'static str, stats: Vec<Stat>, cards: Vec<Card>, window: &mut Win
                 h_flex().justify_end().child(
                     Button::new("cancel")
                         .ghost()
-                        .label("Cancel")
+                        .label(t!("menu-cancel"))
                         .on_click(|_, window, cx| window.close_dialog(cx)),
                 ),
             )
@@ -571,27 +599,27 @@ pub fn ask_first(model: &Entity<Model>, window: &mut Window, cx: &mut App) {
         Rc::new(move |window, cx| to_local(&model, window, cx))
     };
     ask(
-        "Where should your list live?",
+        t!("location-ask-where"),
         Vec::new(),
         vec![
             card(
                 AppIcon::Laptop,
-                "On this computer",
-                "No account needed",
+                t!("main-on-this-computer"),
+                t!("location-no-account"),
                 true,
                 local,
             ),
             card(
                 AppIcon::Cloud,
-                "In my AniList account",
-                "Synced with AniList",
+                t!("location-in-anilist"),
+                t!("location-synced-anilist"),
                 false,
                 account,
             ),
             card(
                 AppIcon::Cloud,
-                "In my MyAnimeList account",
-                "Synced with MyAnimeList",
+                t!("location-in-mal"),
+                t!("location-synced-mal"),
                 false,
                 myanimelist,
             ),
@@ -634,24 +662,24 @@ fn to_local(model: &Entity<Model>, window: &mut Window, cx: &mut App) {
         return;
     }
     ask(
-        "Start your local list",
+        t!("location-start-local"),
         vec![stat(
             AppIcon::Cloud,
             count.to_string(),
-            format!("on {service}"),
+            t!("location-on-service", service = &service),
         )],
         vec![
             card(
                 AppIcon::Copy,
-                "Copy my list",
-                format!("Your {service} list as it is now"),
+                t!("location-copy"),
+                t!("location-copy-hint", service = &service),
                 true,
                 start(true, model),
             ),
             card(
                 AppIcon::FilePlus,
-                "Start empty",
-                "Add anime as you go",
+                t!("location-start-empty"),
+                t!("location-start-empty-hint"),
                 false,
                 start(false, model),
             ),
@@ -701,12 +729,12 @@ pub fn change(model: &Entity<Model>, to: Place, window: &mut Window, cx: &mut Ap
         Place::Local => {
             let name = active.name();
             return ask(
-                "Use the list on this computer?",
+                t!("location-ask-local"),
                 Vec::new(),
                 vec![card(
                     AppIcon::Laptop,
-                    "Use this computer",
-                    format!("Your {name} list stays as it is"),
+                    t!("location-use-local"),
+                    t!("location-stays", service = &name),
                     true,
                     Rc::new(move |window, cx| to_local(&model, window, cx)),
                 )],
@@ -749,19 +777,23 @@ pub fn change(model: &Entity<Model>, to: Place, window: &mut Window, cx: &mut Ap
         let from_count = count;
         return ask(
             if signed_in {
-                "Switch to your other account?"
+                t!("location-ask-other-account")
             } else {
-                "Switch service?"
+                t!("location-ask-switch")
             },
             vec![
-                stat(AppIcon::Cloud, from.name(), format!("{from_count} anime")),
+                stat(
+                    AppIcon::Cloud,
+                    from.name(),
+                    t!("anime-count", count = from_count),
+                ),
                 stat(
                     AppIcon::Cloud,
                     name,
                     if signed_in {
-                        "signed in"
+                        t!("location-signed-in")
                     } else {
-                        "not signed in"
+                        t!("location-not-signed-in")
                     },
                 ),
             ],
@@ -771,12 +803,8 @@ pub fn change(model: &Entity<Model>, to: Place, window: &mut Window, cx: &mut Ap
                 } else {
                     AppIcon::LogIn
                 },
-                &format!("Use {name}"),
-                format!(
-                    "Your {} list stays as it is. Library links, numbering and history are \
-                     kept per service.",
-                    from.name()
-                ),
+                &t!("location-use", service = &name),
+                t!("location-switch-hint", service = from.name()),
                 true,
                 use_account(false),
             )],
@@ -795,23 +823,26 @@ pub fn change(model: &Entity<Model>, to: Place, window: &mut Window, cx: &mut Ap
         (count, 0)
     };
     let upload_hint = match left_out {
-        0 => format!("Adds what {name} lacks. Removes nothing."),
-        1 => format!("Adds what {name} lacks. 1 anime is not on {name} and stays here."),
-        n => format!("Adds what {name} lacks. {n} anime are not on {name} and stay here."),
+        0 => t!("location-upload-hint", service = &name),
+        n => t!("location-upload-hint-left-out", service = &name, count = n),
     };
-    let here = stat(AppIcon::Laptop, count.to_string(), "on this computer");
+    let here = stat(
+        AppIcon::Laptop,
+        count.to_string(),
+        t!("location-on-this-computer"),
+    );
     let there = stat(
         AppIcon::Cloud,
         uploadable.to_string(),
-        format!("can go to {name}"),
+        t!("location-can-go", service = &name),
     );
     let (stats, cards) = if count == 0 {
         (
             Vec::new(),
             vec![card(
                 AppIcon::Cloud,
-                &format!("Use {name}"),
-                "You can switch back any time",
+                &t!("location-use", service = &name),
+                t!("location-switch-back"),
                 true,
                 use_account(false),
             )],
@@ -822,15 +853,15 @@ pub fn change(model: &Entity<Model>, to: Place, window: &mut Window, cx: &mut Ap
             vec![
                 card(
                     AppIcon::CloudUpload,
-                    "Upload my list",
+                    t!("location-upload-mine"),
                     upload_hint,
                     true,
                     use_account(true),
                 ),
                 card(
                     AppIcon::Cloud,
-                    &format!("Just use {name}"),
-                    "Keep the list on this computer apart",
+                    &t!("location-just-use", service = &name),
+                    t!("location-keep-apart"),
                     false,
                     use_account(false),
                 ),
@@ -841,19 +872,15 @@ pub fn change(model: &Entity<Model>, to: Place, window: &mut Window, cx: &mut Ap
             vec![here, there],
             vec![card(
                 AppIcon::LogIn,
-                &format!("Use {name}"),
-                "Sign in, then upload from Settings",
+                &t!("location-use", service = &name),
+                t!("location-sign-in-first"),
                 true,
                 use_account(false),
             )],
         )
     };
     ask(
-        if name == "AniList" {
-            "Use your AniList account?"
-        } else {
-            "Use your MyAnimeList account?"
-        },
+        t!("location-ask-account", service = &name),
         stats,
         cards,
         window,
@@ -876,21 +903,25 @@ pub fn ask_upload(model: &Entity<Model>, window: &mut Window, cx: &mut App) {
     };
     if count == 0 {
         model.update(cx, |model, cx| {
-            model.set_status("The list on this computer is empty.", cx)
+            model.set_status(t!("location-local-empty"), cx)
         });
         return;
     }
     let model = model.clone();
     ask(
-        "Upload the list from this computer?",
+        t!("location-ask-upload"),
         vec![
-            stat(AppIcon::Laptop, count.to_string(), "on this computer"),
-            stat(AppIcon::Cloud, service, "your account"),
+            stat(
+                AppIcon::Laptop,
+                count.to_string(),
+                t!("location-on-this-computer"),
+            ),
+            stat(AppIcon::Cloud, service, t!("location-your-account")),
         ],
         vec![card(
             AppIcon::CloudUpload,
-            "Upload",
-            format!("Adds what {service} lacks. Removes nothing."),
+            t!("location-upload"),
+            t!("location-upload-hint", service = &service),
             true,
             Rc::new(move |_, cx| model.update(cx, |model, cx| model.upload_local_list(cx))),
         )],

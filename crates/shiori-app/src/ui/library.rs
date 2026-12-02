@@ -3,6 +3,7 @@
 //! the background executor with a `Recognizer` snapshot, so a large or slow
 //! disk never stalls the window.
 
+use shiori_app::t;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
@@ -129,18 +130,12 @@ impl Model {
             PlayChoice::Next => self.play_episode(id, next_episode(entry, anime), cx),
             PlayChoice::Last => match last_episode(entry) {
                 Some(number) => self.play_episode(id, number, cx),
-                None => self.set_error(
-                    format!("No episode of {} is watched yet.", state.title(id)),
-                    cx,
-                ),
+                None => self.set_error(t!("library-none-watched", title = state.title(id)), cx),
             },
             PlayChoice::Episode(number) => self.play_episode(id, number, cx),
             PlayChoice::Random => match random_episode_limit(entry, anime) {
                 Some(limit) => self.play_random_episode(id, limit, cx),
-                None => self.set_error(
-                    format!("No episode of {} to pick from.", state.title(id)),
-                    cx,
-                ),
+                None => self.set_error(t!("library-none-to-pick", title = state.title(id)), cx),
             },
         }
     }
@@ -149,7 +144,7 @@ impl Model {
     pub fn play_selected_next(&mut self, cx: &mut Context<Self>) {
         match self.selected {
             Some(id) => self.play(id, PlayChoice::Next, cx),
-            None => self.set_status("Select an anime to play its next episode.", cx),
+            None => self.set_status(t!("library-select-first"), cx),
         }
     }
 
@@ -162,14 +157,17 @@ impl Model {
             return;
         }
         let recognizer = self.recognizer();
-        self.set_status(format!("Looking for episode #{number} ({title})..."), cx);
+        self.set_status(t!("library-looking", episode = number, title = &title), cx);
         let search =
             cx.background_spawn(async move { find_episode(&recognizer, &roots, id, number) });
         cx.spawn(async move |this, cx| {
             let found = search.await;
             this.update(cx, |this, cx| match found {
                 Some(path) => this.open_file(&path, cx),
-                None => this.set_error(format!("Could not find episode #{number} ({title})."), cx),
+                None => this.set_error(
+                    t!("library-not-found", episode = number, title = &title),
+                    cx,
+                ),
             })
         })
         .detach();
@@ -198,7 +196,7 @@ impl Model {
             this.update(cx, |this, cx| match found {
                 Some(path) => this.open_file(&path, cx),
                 None => this.set_error(
-                    format!("Could not find any episode up to #{limit} ({title})."),
+                    t!("library-none-up-to", episode = limit, title = &title),
                     cx,
                 ),
             })
@@ -232,7 +230,7 @@ impl Model {
         roots.sort();
         roots.dedup();
         let recognizer = self.recognizer();
-        self.set_status("Looking for a next episode to play...", cx);
+        self.set_status(t!("library-looking-next"), cx);
         let search = cx.background_spawn(async move {
             let mut next: HashMap<AnimeId, PathBuf> = HashMap::new();
             for path in video_files(&roots) {
@@ -260,10 +258,7 @@ impl Model {
             let found = search.await;
             this.update(cx, |this, cx| match found {
                 Some(path) => this.open_file(&path, cx),
-                None => this.set_error(
-                    "No anime in Watching has its next episode in the library.",
-                    cx,
-                ),
+                None => this.set_error(t!("library-no-next"), cx),
             })
         })
         .detach();
@@ -308,7 +303,7 @@ impl Model {
             let found = search.await;
             this.update(cx, |this, cx| match found {
                 Some(folder) => cx.open_with_system(&folder),
-                None => this.set_error(format!("Could not find folder for {title}."), cx),
+                None => this.set_error(t!("library-no-folder", title = &title), cx),
             })
         })
         .detach();
@@ -322,11 +317,11 @@ impl Model {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
         cx.open_with_system(path);
-        self.set_status(format!("Opened {name}."), cx);
+        self.set_status(t!("library-opened", name = &name), cx);
     }
 
     fn no_folders(&mut self, cx: &mut Context<Self>) {
-        self.set_error("No library folders yet. Add one on the Library page.", cx);
+        self.set_error(t!("library-no-folders"), cx);
     }
 
     pub fn add_library_folders(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
@@ -413,7 +408,7 @@ impl Model {
     pub fn rename_path(&mut self, path: &Path, name: &str, cx: &mut Context<Self>) -> bool {
         let name = name.trim();
         if name.is_empty() || name.contains(['/', '\\']) || name == "." || name == ".." {
-            self.set_error("Enter a name without slashes.", cx);
+            self.set_error(t!("library-bad-name"), cx);
             return false;
         }
         let target = path.with_file_name(name);
@@ -422,7 +417,7 @@ impl Model {
         }
         // rename() replaces an existing file on Unix without a word.
         if target.exists() {
-            self.set_error(format!("{name} already exists."), cx);
+            self.set_error(t!("library-exists", name = &name), cx);
             return false;
         }
         match std::fs::rename(path, &target) {
@@ -430,12 +425,12 @@ impl Model {
                 // The new name is recognized afresh by the rescan; a folder's
                 // old file paths drop out there too.
                 self.library.recognized.remove(path);
-                self.set_status(format!("Renamed to {name}."), cx);
+                self.set_status(t!("library-renamed", name = &name), cx);
                 self.scan_library(cx);
                 true
             }
             Err(error) => {
-                self.set_error(format!("Could not rename: {error}"), cx);
+                self.set_error(t!("library-rename-failed", error = error.to_string()), cx);
                 false
             }
         }
@@ -452,10 +447,17 @@ impl Model {
             let result = delete.await;
             this.update(cx, |this, cx| match result {
                 Ok(()) => {
-                    this.set_status(format!("Moved {name} to the trash."), cx);
+                    this.set_status(t!("library-trashed", name = &name), cx);
                     this.scan_library(cx);
                 }
-                Err(error) => this.set_error(format!("Could not delete {name}: {error}"), cx),
+                Err(error) => this.set_error(
+                    t!(
+                        "library-delete-failed",
+                        name = &name,
+                        error = error.to_string()
+                    ),
+                    cx,
+                ),
             })
         })
         .detach();

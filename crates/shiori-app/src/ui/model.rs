@@ -4,6 +4,7 @@
 //! runtime; their answers come back to the main thread and are applied to
 //! `AppState` there, so the state is never shared across threads.
 
+use shiori_app::{i18n, t};
 use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
 use std::time::Duration;
@@ -194,7 +195,7 @@ impl Model {
             && let Err(error) = self.startup.store_tokens(&tokens)
         {
             tracing::error!("Could not store the refreshed token: {error:#}");
-            self.set_error(format!("Could not store the token: {error:#}"), cx);
+            self.set_error(t!("error-store-token", error = format!("{error:#}")), cx);
         }
     }
 
@@ -253,7 +254,9 @@ impl Model {
                 this.store_refreshed_tokens(cx);
                 match result {
                     Ok(result) => then(this, result, cx),
-                    Err(error) => this.set_error(format!("Request failed: {error}"), cx),
+                    Err(error) => {
+                        this.set_error(t!("error-request", error = error.to_string()), cx)
+                    }
                 }
                 cx.notify();
             });
@@ -267,11 +270,11 @@ impl Model {
             match &event {
                 AppEvent::ServiceError(text) => self.set_error(text.clone(), cx),
                 AppEvent::QueuedWhileSignedOut(id) => {
-                    let text = format!("{} is queued for update.", self.state().title(*id));
+                    let text = t!("status-queued", title = self.state().title(*id));
                     self.set_status(text, cx);
                 }
                 AppEvent::AnimeDeleted { title, .. } => {
-                    self.set_status(format!("Anime removed from database: {title}"), cx);
+                    self.set_status(t!("status-anime-deleted", title = title), cx);
                 }
                 // The old entries belong to another list now; putting them
                 // back would write them into this one.
@@ -290,7 +293,7 @@ impl Model {
             // the disk, which the user should know about.
             Err(error) => {
                 tracing::error!("{error:#}");
-                self.set_error(format!("Could not save: {error:#}"), cx);
+                self.set_error(t!("error-save", error = format!("{error:#}")), cx);
             }
         }
     }
@@ -373,10 +376,10 @@ impl Model {
         match self.undo.undo(&mut self.startup.state, Timestamp::now()) {
             Ok(Some((label, events))) => {
                 self.emit(events, cx);
-                self.set_status(format!("Undone: {label}"), cx);
+                self.set_status(t!("status-undone", action = label), cx);
                 self.queue_settled(cx);
             }
-            Ok(None) => self.set_status("Nothing to undo.", cx),
+            Ok(None) => self.set_status(t!("status-nothing-to-undo"), cx),
             Err(error) => self.apply(Err(error), cx),
         }
     }
@@ -447,7 +450,7 @@ impl Model {
         // Synchronize may be between two requests, with none in flight; a
         // cleared queue would then end it halfway without a word.
         if self.syncing {
-            self.set_error("Wait for synchronization to finish.", cx);
+            self.set_error(t!("status-wait-sync"), cx);
             return;
         }
         let result = self.startup.state.clear_queue();
@@ -458,7 +461,7 @@ impl Model {
     pub fn refresh_anime(&mut self, id: AnimeId, cx: &mut Context<Self>) {
         let service = self.catalog();
         let title = self.state().title(id);
-        self.set_status(format!("Refreshing {title}..."), cx);
+        self.set_status(t!("status-refreshing", title = &title), cx);
         self.request(
             async move { service.fetch_anime(id).await },
             cx,
@@ -466,7 +469,7 @@ impl Model {
                 Ok(anime) => {
                     let result = this.startup.state.store_anime(vec![anime]);
                     this.apply(result, cx);
-                    this.set_status(format!("Refreshed {title}."), cx);
+                    this.set_status(t!("status-refreshed", title = &title), cx);
                     this.load_poster(id, true, cx);
                 }
                 Err(ServiceError::NotFound) => {
@@ -495,7 +498,7 @@ impl Model {
         settings.list = before.list;
         settings.service = before.service;
         if let Err(error) = self.startup.settings_file.save(&settings) {
-            self.set_error(format!("Could not save settings: {error:#}"), cx);
+            self.set_error(t!("error-save-settings", error = format!("{error:#}")), cx);
             return;
         }
         if let Some(password) = &proxy_password {
@@ -505,15 +508,22 @@ impl Model {
                 self.startup.secrets.set(SecretKey::ProxyPassword, password)
             };
             if let Err(error) = result {
-                self.set_error(format!("Could not store the proxy password: {error}"), cx);
+                self.set_error(t!("error-proxy-password", error = error.to_string()), cx);
             }
         }
         let proxy_changed = before.proxy != settings.proxy || proxy_password.is_some();
+        if before.language != settings.language {
+            i18n::set_language(i18n::language_for_setting(settings.language.as_deref()));
+            // Text is translated as views render, so a redraw switches most of
+            // it; what was built once (tray menu, text box hints) follows on
+            // the next start.
+            cx.refresh_windows();
+        }
         self.startup.state.settings = settings;
         // The HTTP clients are built with the proxy, so a new proxy needs new
         // clients. Requests already running finish on the old ones.
         if proxy_changed && let Err(error) = self.rebuild_clients() {
-            self.set_error(format!("Proxy settings: {error:#}"), cx);
+            self.set_error(t!("error-proxy", error = format!("{error:#}")), cx);
         }
         let detection_changed = before.detection_enabled != self.state().settings.detection_enabled
             || before.detection_interval_ms != self.state().settings.detection_interval_ms;
@@ -574,10 +584,10 @@ impl Model {
     pub fn export_markdown(&mut self, path: std::path::PathBuf, cx: &mut Context<Self>) {
         let text = shiori_app::export::markdown(self.state());
         match std::fs::write(&path, text) {
-            Ok(()) => self.set_status(format!("Exported list to {}.", path.display()), cx),
+            Ok(()) => self.set_status(t!("status-exported", path = path.display().to_string()), cx),
             Err(error) => {
                 tracing::error!("Could not export list to {}: {error}", path.display());
-                self.set_error(format!("Could not export list to {}.", path.display()), cx);
+                self.set_error(t!("error-export", path = path.display().to_string()), cx);
             }
         }
     }
@@ -595,7 +605,7 @@ impl Model {
         done: impl FnOnce(Option<(Vec<AnimeId>, Option<PageToken>)>, &mut gpui::App) + 'static,
     ) {
         let service = self.catalog();
-        self.set_status("Searching...", cx);
+        self.set_status(t!("status-searching"), cx);
         self.request(
             async move { service.search(&params, page).await },
             cx,
@@ -604,7 +614,7 @@ impl Model {
                     let ids: Vec<AnimeId> = page.anime.iter().map(|a| a.id).collect();
                     let result = this.startup.state.store_anime(page.anime);
                     this.apply(result, cx);
-                    this.set_status(format!("Found {} anime.", ids.len()), cx);
+                    this.set_status(t!("status-found", count = ids.len()), cx);
                     // Deferred because the model is still being updated
                     // here, and callers read it back to show the results;
                     // reading it now panics with a double lease.
@@ -809,10 +819,7 @@ impl Model {
         // The sync ended without a fetch, so there was no fresh list to
         // merge into. Uploading later, by surprise, would be worse.
         if std::mem::take(&mut self.pending_upload) {
-            self.set_error(
-                "Could not reach your list, so nothing was uploaded. Try again from Settings.",
-                cx,
-            );
+            self.set_error(t!("error-upload-unreachable"), cx);
         }
         if let Err(error) = self.startup.save_accounts() {
             tracing::error!("Could not save accounts: {error:#}");
@@ -832,21 +839,18 @@ impl Model {
         let service = self.service.clone();
         match action {
             SyncAction::NotSetUp => {
-                self.set_status(
-                    format!("No {name} account is set up. Add one in Settings."),
-                    cx,
-                );
+                self.set_status(t!("status-no-account", service = name), cx);
                 self.sync_done(cx);
             }
             SyncAction::Authenticate => {
-                self.set_status(format!("Authenticating with {name}..."), cx);
+                self.set_status(t!("sync-authenticating", service = name), cx);
                 self.request(
                     async move { service.authenticate(&account).await },
                     cx,
                     |this, result, cx| match result {
                         Ok(info) => {
                             let events = this.startup.state.apply_sign_in(&info);
-                            this.set_status(format!("Logged in as {}.", info.username), cx);
+                            this.set_status(t!("sync-logged-in", user = &info.username), cx);
                             this.emit(events, cx);
                             this.sync_step(cx);
                         }
@@ -859,7 +863,7 @@ impl Model {
             }
             SyncAction::ProcessQueue => self.process_queue(cx),
             SyncAction::FetchList => {
-                self.set_status(format!("Synchronizing with {name}..."), cx);
+                self.set_status(t!("sync-synchronizing", service = name), cx);
                 self.request(
                     async move { service.fetch_list(&account, &|_, _| {}).await },
                     cx,
@@ -870,7 +874,7 @@ impl Model {
                                 let result = this.startup.state.apply_list(list);
                                 this.apply(result, cx);
                                 if !this.status.is_error {
-                                    this.set_status("List synchronized.", cx);
+                                    this.set_status(t!("status-synchronized"), cx);
                                 }
                                 this.borrow_airing_times(cx);
                                 if std::mem::take(&mut this.pending_upload) {
@@ -911,9 +915,9 @@ impl Model {
         let account = self.account();
         let service = self.service.clone();
         let text = match &request {
-            Request::Add { .. } => format!("Adding to list... ({title})"),
-            Request::Update { .. } => format!("Updating list entry... ({title})"),
-            Request::Delete { .. } => format!("Deleting list entry... ({title})"),
+            Request::Add { .. } => t!("sync-adding", title = &title),
+            Request::Update { .. } => t!("sync-updating", title = &title),
+            Request::Delete { .. } => t!("sync-deleting", title = &title),
         };
         self.set_status(text, cx);
         self.request(
@@ -954,24 +958,21 @@ impl Model {
             token: Some(token.clone()),
             refresh_token: None,
         };
-        self.set_status(
-            format!("Authenticating with {}...", self.service_name()),
-            cx,
-        );
+        self.set_status(t!("sync-authenticating", service = self.service_name()), cx);
         self.request(
             async move { service.authenticate(&account).await },
             cx,
             move |this, result, cx| match result {
                 Ok(info) => {
                     if let Err(error) = this.startup.secrets.set(SecretKey::AniListToken, &token) {
-                        this.set_error(format!("Could not store the token: {error}"), cx);
+                        this.set_error(t!("error-store-token", error = error.to_string()), cx);
                         return;
                     }
                     let events = this.startup.state.apply_sign_in(&info);
                     if let Err(error) = this.startup.save_accounts() {
                         tracing::error!("Could not save accounts: {error:#}");
                     }
-                    this.set_status(format!("Logged in as {}.", info.username), cx);
+                    this.set_status(t!("sync-logged-in", user = &info.username), cx);
                     this.emit(events, cx);
                     this.synchronize(cx);
                 }

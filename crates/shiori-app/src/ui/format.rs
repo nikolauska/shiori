@@ -1,6 +1,7 @@
-//! How values are written in the UI. Every user-visible string the views
-//! build goes through here or `text`, so translations can be added later.
+//! How values are written in the UI: labels, dates and counts that several
+//! views share, in the active language (see `shiori_app::i18n`).
 
+use shiori_app::t;
 use shiori_core::ServiceId;
 use shiori_core::anime::airing_status;
 use shiori_core::date::Season;
@@ -13,16 +14,70 @@ use shiori_app::state::AppState;
 
 pub use shiori_app::list_view::status_label;
 
-pub fn type_label(kind: AnimeType) -> &'static str {
+pub fn type_label(kind: AnimeType) -> String {
     match kind {
-        AnimeType::Unknown => "",
-        AnimeType::Tv => "TV",
-        AnimeType::Ova => "OVA",
-        AnimeType::Movie => "Movie",
-        AnimeType::Special => "Special",
-        AnimeType::Ona => "ONA",
-        AnimeType::Music => "Music",
+        AnimeType::Unknown => String::new(),
+        AnimeType::Tv => t!("type-tv"),
+        AnimeType::Ova => t!("type-ova"),
+        AnimeType::Movie => t!("type-movie"),
+        AnimeType::Special => t!("type-special"),
+        AnimeType::Ona => t!("type-ona"),
+        AnimeType::Music => t!("type-music"),
     }
+}
+
+/// A month's short name, 1 to 12.
+pub fn month_short(month: i8) -> String {
+    t!("month-short", month = month)
+}
+
+/// A date as day and month, "3 Dec" or "3.12.".
+pub fn day_month(date: jiff::civil::Date) -> String {
+    t!(
+        "day-month",
+        day = date.day(),
+        month = month_short(date.month()),
+        number = date.month()
+    )
+}
+
+/// "Wednesday, 2 December" or "Keskiviikko 2.12.".
+pub fn long_date(date: jiff::civil::Date) -> String {
+    t!(
+        "long-date",
+        weekday = weekday(date),
+        day = date.day(),
+        month = date.month()
+    )
+}
+
+pub fn weekday(date: jiff::civil::Date) -> String {
+    t!("weekday", day = date.weekday().to_monday_one_offset())
+}
+
+pub fn relation_label(kind: shiori_core::RelationKind) -> String {
+    use shiori_core::RelationKind as K;
+    let key = match kind {
+        K::Prequel => "prequel",
+        K::Sequel => "sequel",
+        K::SideStory => "side-story",
+        K::Alternative => "alternative",
+        K::SpinOff => "spin-off",
+        K::Summary => "summary",
+        K::Parent => "parent",
+        K::Other => "other",
+    };
+    t!("relation", kind = key)
+}
+
+/// "1 episode", "3 episodes".
+pub fn episodes(count: u32) -> String {
+    t!("episode-count", count = count)
+}
+
+/// An episode length or other span in minutes, "24 min".
+pub fn minutes(m: u32) -> String {
+    t!("minutes", minutes = m)
 }
 
 /// Today's date in Japan, where airing dates are given. Japan has no
@@ -34,12 +89,12 @@ pub fn today_in_japan() -> jiff::civil::Date {
         .date()
 }
 
-pub fn airing_label(anime: &Anime, today_in_japan: jiff::civil::Date) -> &'static str {
+pub fn airing_label(anime: &Anime, today_in_japan: jiff::civil::Date) -> String {
     match airing_status(anime, today_in_japan) {
-        AiringStatus::FinishedAiring => "Finished airing",
-        AiringStatus::Airing => "Currently airing",
-        AiringStatus::NotYetAired => "Not yet aired",
-        AiringStatus::Unknown => "",
+        AiringStatus::FinishedAiring => t!("airing-finished"),
+        AiringStatus::Airing => t!("airing-current"),
+        AiringStatus::NotYetAired => t!("airing-not-yet"),
+        AiringStatus::Unknown => String::new(),
     }
 }
 
@@ -114,13 +169,13 @@ pub fn season_label(date: FuzzyDate) -> String {
         return String::new();
     }
     let name = match season.name {
-        SeasonName::Winter => "Winter",
-        SeasonName::Spring => "Spring",
-        SeasonName::Summer => "Summer",
-        SeasonName::Fall => "Fall",
+        SeasonName::Winter => "winter",
+        SeasonName::Spring => "spring",
+        SeasonName::Summer => "summer",
+        SeasonName::Fall => "fall",
         SeasonName::Unknown => return String::new(),
     };
-    format!("{name} {}", season.year)
+    t!("season", season = name, year = season.year.to_string())
 }
 
 pub fn date_label(date: FuzzyDate) -> String {
@@ -175,10 +230,7 @@ pub fn cell(
         ListColumn::Progress => entry
             .map(|e| progress_label(e, Some(anime)))
             .unwrap_or_default(),
-        ListColumn::Duration => anime
-            .episode_length
-            .map(|m| format!("{m} min"))
-            .unwrap_or_default(),
+        ListColumn::Duration => anime.episode_length.map(minutes).unwrap_or_default(),
         ListColumn::Rewatches => entry
             .filter(|e| e.rewatched_times > 0)
             .map(|e| e.rewatched_times.to_string())
@@ -188,12 +240,12 @@ pub fn cell(
             .unwrap_or_default(),
         ListColumn::Average => {
             if anime.score > 0.0 {
-                format!("{:.2}", anime.score)
+                shiori_app::i18n::decimal(f64::from(anime.score), 2)
             } else {
                 String::new()
             }
         }
-        ListColumn::Type => type_label(anime.kind).to_owned(),
+        ListColumn::Type => type_label(anime.kind),
         ListColumn::Season => season_label(anime.date_started),
         ListColumn::Started => entry
             .map(|e| date_label(e.date_started))

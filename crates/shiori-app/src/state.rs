@@ -4,13 +4,16 @@
 //! writes to the database, and returns what happened as `AppEvent`s for the
 //! UI to react to.
 
+use crate::t;
 use std::collections::{BTreeMap, HashSet};
 
 use anyhow::Result;
 use jiff::Timestamp;
 use shiori_core::anime::preferred_title;
 use shiori_core::entry::changed_fields;
-use shiori_core::recognition::{Numbering, NumberingSequence, TitleIndex, link_title};
+use shiori_core::recognition::{
+    Numbering, NumberingError, NumberingSequence, TitleIndex, link_title,
+};
 use shiori_core::{Anime, AnimeId, AnimeSettings, FuzzyDate, HistoryItem, ListEntry, ServiceId};
 use shiori_store::{Accounts, Database, ListLocation, Settings};
 use shiori_sync::queue::{Reconcile, Step};
@@ -124,6 +127,37 @@ impl AppState {
     }
 
     /// The title to show, or the id when the anime is not known yet.
+    /// Why a numbering cannot be saved, for the user.
+    pub fn numbering_message(&self, error: &NumberingError) -> String {
+        let title = |id: AnimeId| self.title(id);
+        match error {
+            NumberingError::NoEntries => t!("numbering-error-empty"),
+            NumberingError::RootMissing => t!("numbering-error-root"),
+            NumberingError::Duplicate(id) => t!("numbering-error-twice", title = title(*id)),
+            NumberingError::Backwards(id) => t!("numbering-error-backwards", title = title(*id)),
+            NumberingError::TooLong {
+                anime,
+                numbers,
+                count,
+            } => t!(
+                "numbering-error-too-long",
+                title = title(*anime),
+                numbers = *numbers,
+                count = *count
+            ),
+            NumberingError::Overlap(a, b) => {
+                t!(
+                    "numbering-error-overlap",
+                    first = title(*a),
+                    second = title(*b)
+                )
+            }
+            NumberingError::InOtherSequence(id) => {
+                t!("numbering-error-other", title = title(*id))
+            }
+        }
+    }
+
     pub fn title(&self, id: AnimeId) -> String {
         match self.anime.get(&id) {
             Some(anime) => preferred_title(
@@ -446,7 +480,7 @@ impl AppState {
                 |id| anime.get(&id).and_then(|a| a.episode_count),
                 &self.numbering,
             )
-            .map_err(|error| anyhow::anyhow!(error.message(|id| self.title(id))))?;
+            .map_err(|error| anyhow::anyhow!(self.numbering_message(&error)))?;
         // Whole seconds, as stored, so memory and database agree.
         sequence.saved = Timestamp::from_second(Timestamp::now().as_second())?;
         sequence.id = self.db.save_numbering(&sequence)?;

@@ -2,6 +2,7 @@
 //! from season to season, the suggestion for the playing media, and saving
 //! or forgetting a remembered numbering (ui.md, "Episode numbering").
 
+use shiori_app::t;
 use std::collections::HashMap;
 
 use gpui::Context;
@@ -135,11 +136,9 @@ impl Model {
         let step = series_chain(start, &self.relations, |id| is_series(self, id));
         match step {
             ChainStep::Done(chain) => then(self, Ok(chain), cx),
-            ChainStep::NeedRelations(_) if fetched >= MAX_FETCHES => then(
-                self,
-                Err("The series has more seasons than Shiori follows at once.".into()),
-                cx,
-            ),
+            ChainStep::NeedRelations(_) if fetched >= MAX_FETCHES => {
+                then(self, Err(t!("numbering-too-many-seasons")), cx)
+            }
             ChainStep::NeedRelations(id) => {
                 self.fetch_relations(id, cx, move |this, result, cx| match result {
                     Ok(()) => this.follow_series_step(start, fetched + 1, then, cx),
@@ -229,7 +228,7 @@ impl Model {
             Ok((saved, events)) => {
                 self.emit(events, cx);
                 let root = self.state().title(saved.root);
-                self.set_status(format!("Remembered episode numbering for {root}."), cx);
+                self.set_status(t!("numbering-remembered", title = &root), cx);
                 self.numbering_changed(cx);
                 Ok(saved)
             }
@@ -248,7 +247,7 @@ impl Model {
         let result = self.startup.state.forget_numbering(id);
         self.apply(result, cx);
         if let Some(root) = root {
-            self.set_status(format!("Forgot the episode numbering for {root}."), cx);
+            self.set_status(t!("numbering-forgot", title = &root), cx);
         }
         self.numbering_changed(cx);
     }

@@ -1,6 +1,7 @@
 //! Tracking in the UI: reads the detection thread's reports, keeps the
 //! current media, feeds the update session and carries out what it asks.
 
+use shiori_app::t;
 use std::time::Duration;
 
 use gpui::{AnyWeakEntity, Context, Task};
@@ -125,7 +126,10 @@ impl Model {
     pub fn start_tracking(&mut self, cx: &mut Context<Self>) {
         let (players, problem) = load_players(&self.startup.folders);
         if let Some(problem) = problem {
-            self.set_error(format!("Players file: {problem}"), cx);
+            self.set_error(
+                t!("tracker-players-file", problem = problem.to_string()),
+                cx,
+            );
         }
         self.tracker.relations = load_relations(&self.startup.folders, &self.state().settings);
         self.tracker.players = players.clone();
@@ -146,7 +150,7 @@ impl Model {
                 })
                 .detach();
             }
-            Err(error) => self.set_error(format!("Could not start detection: {error}"), cx),
+            Err(error) => self.set_error(t!("tracker-start-failed", error = error.to_string()), cx),
         }
     }
 
@@ -338,7 +342,7 @@ impl Model {
             self.media_found(Some(media), cx);
         }
         let shown = self.state().title(id);
-        self.set_status(format!("Files titled \"{title}\" are now {shown}."), cx);
+        self.set_status(t!("tracker-linked", file_title = title, title = &shown), cx);
     }
 
     pub fn accept_update(&mut self, cx: &mut Context<Self>) {
@@ -421,7 +425,7 @@ impl Model {
         let entry = entry_with_episode_watched(anime, state.entries.get(&id), number, today);
         let title = state.title(id);
         self.save_entry(entry, cx);
-        self.set_status(format!("{title}: updated to episode {number}."), cx);
+        self.set_status(t!("tracker-updated", title = &title, episode = number), cx);
     }
 
     fn update_badge(&mut self, cx: &mut Context<Self>) {

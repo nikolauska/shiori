@@ -1,6 +1,7 @@
 //! Moving a list in and out: MyAnimeList XML files, which MyAnimeList,
 //! AniList and Taiga all read or write, and public AniList lists.
 
+use shiori_app::t;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -34,14 +35,18 @@ enum Lookup {
 /// "A, B, C and 4 more", for telling which anime something happened to.
 fn some_titles(titles: &[String]) -> String {
     const SHOWN: usize = 5;
-    let mut text = titles
+    let text = titles
         .iter()
         .take(SHOWN)
         .cloned()
         .collect::<Vec<_>>()
         .join(", ");
     if titles.len() > SHOWN {
-        text.push_str(&format!(" and {} more", titles.len() - SHOWN));
+        return t!(
+            "titles-and-more",
+            titles = text,
+            count = titles.len() - SHOWN
+        );
     }
     text
 }
@@ -102,7 +107,7 @@ impl Model {
             .map(|e| e.anime_id.0)
             .collect();
         if !missing.is_empty() {
-            self.set_status("Looking up MyAnimeList ids...", cx);
+            self.set_status(t!("transfer-looking-up-ids"), cx);
         }
         let write =
             move |this: &mut Model, result: Result<Vec<Anime>, String>, cx: &mut Context<Model>| {
@@ -112,14 +117,14 @@ impl Model {
                         this.apply(result, cx);
                     }
                     Err(error) => {
-                        this.set_error(format!("Could not look up MyAnimeList ids: {error}"), cx);
+                        this.set_error(t!("transfer-ids-failed", error = error.to_string()), cx);
                         return;
                     }
                 }
                 let (xml, left_out) = mal_xml::write(this.state());
                 if let Err(error) = std::fs::write(&path, xml) {
                     tracing::error!("Could not export to {}: {error}", path.display());
-                    this.set_error(format!("Could not export to {}.", file_name(&path)), cx);
+                    this.set_error(t!("transfer-export-failed", file = file_name(&path)), cx);
                     return;
                 }
                 let listed = this
@@ -131,9 +136,9 @@ impl Model {
                 let detail = (!left_out.is_empty()).then(|| {
                     let titles: Vec<String> =
                         left_out.iter().map(|&id| this.state().title(id)).collect();
-                    format!("Left out, with no MyAnimeList id: {}", some_titles(&titles))
+                    t!("transfer-left-out", titles = some_titles(&titles))
                 });
-                let title = format!("Exported {} anime", listed - left_out.len());
+                let title = t!("transfer-exported", count = listed - left_out.len());
                 this.saved(&title, &path, detail, cx);
             };
         self.fetch_all(Lookup::AniList, missing, Vec::new(), Box::new(write), cx);
@@ -151,15 +156,22 @@ impl Model {
         {
             Ok(entries) => entries,
             Err(error) => {
-                self.set_error(format!("Could not read {name}: {error:#}"), cx);
+                self.set_error(
+                    t!(
+                        "transfer-read-failed",
+                        file = &name,
+                        error = format!("{error:#}")
+                    ),
+                    cx,
+                );
                 return;
             }
         };
         if entries.is_empty() {
-            self.set_status(format!("There are no anime in {name}."), cx);
+            self.set_status(t!("transfer-empty", file = &name), cx);
             return;
         }
-        self.set_status(format!("Importing {} anime...", entries.len()), cx);
+        self.set_status(t!("transfer-importing", count = entries.len()), cx);
         let mut ids: Vec<u32> = entries.iter().map(|e| e.mal_id).collect();
         ids.sort_unstable();
         ids.dedup();
@@ -168,7 +180,14 @@ impl Model {
                 let anime = match result {
                     Ok(anime) => anime,
                     Err(error) => {
-                        this.set_error(format!("Could not import {name}: {error}"), cx);
+                        this.set_error(
+                            t!(
+                                "transfer-import-failed",
+                                file = &name,
+                                error = error.to_string()
+                            ),
+                            cx,
+                        );
                         return;
                     }
                 };
@@ -188,7 +207,10 @@ impl Model {
                 let result =
                     import::add_missing(&mut this.startup.state, anime, list, now, &mut summary);
                 this.apply(result, cx);
-                this.set_status(format!("Imported {} anime from {name}.", summary.added), cx);
+                this.set_status(
+                    t!("transfer-imported", count = summary.added, file = &name),
+                    cx,
+                );
                 finished(summary, cx);
             };
         self.fetch_all(Lookup::MyAnimeList, ids, Vec::new(), Box::new(add), cx);
@@ -205,7 +227,7 @@ impl Model {
         if !self.state().is_local() || username.is_empty() {
             return;
         }
-        self.set_status(format!("Reading {username}'s list..."), cx);
+        self.set_status(t!("transfer-reading", user = &username), cx);
         let service = self.anilist().clone();
         let account = Account {
             username: username.clone(),
@@ -230,14 +252,19 @@ impl Model {
                     );
                     this.apply(result, cx);
                     this.set_status(
-                        format!("Copied {} anime from {username}'s list.", summary.added),
+                        t!("transfer-copied", count = summary.added, user = &username),
                         cx,
                     );
                     finished(summary, cx);
                 }
-                Err(error) => {
-                    this.set_error(format!("Could not read {username}'s list: {error}"), cx)
-                }
+                Err(error) => this.set_error(
+                    t!(
+                        "transfer-copy-failed",
+                        user = &username,
+                        error = error.to_string()
+                    ),
+                    cx,
+                ),
             },
         );
     }
@@ -254,7 +281,7 @@ pub fn show_summary(window: AnyWindowHandle) -> Finished {
                 let theme = cx.theme();
                 let (success, warning, muted) =
                     (theme.success, theme.warning, theme.muted_foreground);
-                let tile = |value: usize, color: Option<gpui::Hsla>, label: &'static str| {
+                let tile = |value: usize, color: Option<gpui::Hsla>, label: String| {
                     widgets::stat_tile(
                         div()
                             .when_some(color.filter(|_| value > 0), |d, c| d.text_color(c))
@@ -264,20 +291,24 @@ pub fn show_summary(window: AnyWindowHandle) -> Finished {
                     )
                 };
                 let missing = (!summary.not_found.is_empty()).then(|| {
-                    div()
-                        .text_xs()
-                        .text_color(muted)
-                        .child(format!("Not found: {}", some_titles(&summary.not_found)))
+                    div().text_xs().text_color(muted).child(t!(
+                        "transfer-not-found",
+                        titles = some_titles(&summary.not_found)
+                    ))
                 });
-                alert.title("Import finished").description(
+                alert.title(t!("transfer-finished")).description(
                     v_flex()
                         .gap_3()
                         .child(
                             h_flex()
                                 .gap_2()
-                                .child(tile(summary.added, Some(success), "added"))
-                                .child(tile(summary.already, None, "already there"))
-                                .child(tile(summary.not_found.len(), Some(warning), "not found")),
+                                .child(tile(summary.added, Some(success), t!("transfer-added")))
+                                .child(tile(summary.already, None, t!("transfer-already")))
+                                .child(tile(
+                                    summary.not_found.len(),
+                                    Some(warning),
+                                    t!("transfer-missing"),
+                                )),
                         )
                         .children(missing),
                 )

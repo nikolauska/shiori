@@ -2,6 +2,7 @@
 //! rich rows, a table or a grid of cards over the same rows, sort and
 //! selection. The first selected anime is shown in the inspector.
 
+use shiori_app::t;
 use std::rc::Rc;
 
 use gpui::{
@@ -541,12 +542,13 @@ impl AnimeView {
             .map_or("?".to_owned(), |n| n.to_string());
         let progress = match entry.filter(|_| in_list) {
             Some(e) => format!("{} / {total}", e.watched_episodes),
-            None if total == "1" => "1 episode".to_owned(),
-            None => format!("{total} episodes"),
+            None => anime
+                .and_then(|a| a.episode_count)
+                .map_or_else(|| t!("episodes-unknown"), format::episodes),
         };
         let length = anime
             .and_then(|a| a.episode_length)
-            .map_or(String::new(), |m| format!("{m} min"));
+            .map_or(String::new(), format::minutes);
         // The user's own score when there is one, a filled star; otherwise
         // the average, outlined and grey, so the two are never confused.
         let rating = match entry.filter(|e| e.score > 0) {
@@ -657,7 +659,7 @@ impl AnimeView {
                     Button::new(("plus-one", id.0 as usize))
                         .small()
                         .label("+1")
-                        .tooltip("Watched the next episode (+)")
+                        .tooltip(t!("row-plus-one"))
                         // Shown on hover and on the selected row only,
                         // so a long list does not look like a wall of
                         // buttons.
@@ -754,7 +756,7 @@ impl AnimeView {
                                 .font_semibold()
                                 .bg(style::badge_on_image(cx))
                                 .text_color(style::accent(cx))
-                                .child(format!("{new} new")),
+                                .child(t!("badge-new", count = new)),
                         )
                     })
                     .when(!progress.is_empty(), |cover| {
@@ -780,9 +782,10 @@ pub fn sort_menu(view: &Entity<AnimeView>, cx: &App) -> impl IntoElement + use<>
     let sort = view.read(cx).sort(cx);
     // Without a chosen column the rows keep the order they came in (for
     // search, AniList's relevance), so there is no column to name.
-    let label = sort.primary.map_or("Sort".to_owned(), |key| {
-        format!("Sort: {}", key.column.name())
-    });
+    let label = sort.primary.map_or_else(
+        || t!("sort"),
+        |key| t!("sort-by", column = key.column.name()),
+    );
     let view = view.downgrade();
     Button::new("sort")
         .small()
@@ -807,17 +810,18 @@ pub fn sort_menu(view: &Entity<AnimeView>, cx: &App) -> impl IntoElement + use<>
 pub fn mode_switcher(view: &Entity<AnimeView>, cx: &App) -> impl IntoElement + use<> {
     let current = view.read(cx).mode();
     let modes = [
-        (ViewMode::Rows, Icon::new(AppIcon::LayoutList), "Rows"),
-        (ViewMode::Table, Icon::new(AppIcon::Table), "Table"),
+        (ViewMode::Rows, Icon::new(AppIcon::LayoutList), "rows"),
+        (ViewMode::Table, Icon::new(AppIcon::Table), "table"),
         (
             ViewMode::Cards,
             Icon::new(IconName::LayoutDashboard),
-            "Cards",
+            "cards",
         ),
     ];
-    h_flex().children(modes.into_iter().map(|(mode, icon, label)| {
+    h_flex().children(modes.into_iter().map(|(mode, icon, id)| {
         let view = view.downgrade();
-        Button::new(label)
+        let label = t!("view-mode", mode = id);
+        Button::new(id)
             .small()
             .icon(icon)
             .tooltip(label)

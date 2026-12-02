@@ -10,6 +10,7 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::select::{Select, SelectEvent, SelectState};
 use gpui_component::{ActiveTheme as _, IconName, h_flex, v_flex};
+use shiori_app::t;
 use shiori_core::{AiringStatus, AnimeId, AnimeType, SearchParams, Season, SeasonName};
 use shiori_store::SearchFilters;
 use shiori_sync::PageToken;
@@ -21,24 +22,24 @@ use crate::ui::widgets::Choice;
 
 type FilterSelect<T> = SelectState<Vec<Choice<Option<T>>>>;
 
-fn choices<T: Copy>(any: &'static str, items: &[(T, &'static str)]) -> Vec<Choice<Option<T>>> {
+fn choices<T: Copy>(any: String, items: &[(T, String)]) -> Vec<Choice<Option<T>>> {
     std::iter::once(Choice::new(any, None))
         .chain(
             items
                 .iter()
-                .map(|&(value, label)| Choice::new(label, Some(value))),
+                .map(|(value, label)| Choice::new(label.clone(), Some(*value))),
         )
         .collect()
 }
 
 fn season_choices() -> Vec<Choice<Option<SeasonName>>> {
     choices(
-        "Any season",
+        t!("search-any-season"),
         &[
-            (SeasonName::Winter, "Winter"),
-            (SeasonName::Spring, "Spring"),
-            (SeasonName::Summer, "Summer"),
-            (SeasonName::Fall, "Fall"),
+            (SeasonName::Winter, t!("season-name", season = "winter")),
+            (SeasonName::Spring, t!("season-name", season = "spring")),
+            (SeasonName::Summer, t!("season-name", season = "summer")),
+            (SeasonName::Fall, t!("season-name", season = "fall")),
         ],
     )
 }
@@ -53,16 +54,16 @@ fn type_choices() -> Vec<Choice<Option<AnimeType>>> {
         AnimeType::Music,
     ];
     let items: Vec<_> = types.iter().map(|&t| (t, format::type_label(t))).collect();
-    choices("Any type", &items)
+    choices(t!("search-any-type"), &items)
 }
 
 fn status_choices() -> Vec<Choice<Option<AiringStatus>>> {
     choices(
-        "Any status",
+        t!("search-any-status"),
         &[
-            (AiringStatus::Airing, "Currently airing"),
-            (AiringStatus::FinishedAiring, "Finished airing"),
-            (AiringStatus::NotYetAired, "Not yet aired"),
+            (AiringStatus::Airing, t!("airing-current")),
+            (AiringStatus::FinishedAiring, t!("airing-finished")),
+            (AiringStatus::NotYetAired, t!("airing-not-yet")),
         ],
     )
 }
@@ -104,10 +105,10 @@ impl SearchPage {
     pub fn new(model: Entity<Model>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let filters = model.read(cx).session.search_filters.clone();
         let view = cx.new(|cx| AnimeView::new(model.clone(), Place::Search, window, cx));
-        let text = cx.new(|cx| InputState::new(window, cx).placeholder("Title"));
+        let text = cx.new(|cx| InputState::new(window, cx).placeholder(t!("search-placeholder")));
         let year = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("Year")
+                .placeholder(t!("search-year"))
                 .default_value(filters.year.map(|y| y.to_string()).unwrap_or_default())
         });
         let season = filter_select(season_choices(), filters.season, window, cx);
@@ -270,12 +271,12 @@ impl Render for SearchPage {
             .child(
                 h_flex()
                     .gap_3()
-                    .child(div().text_lg().child("Search"))
+                    .child(div().text_lg().child(t!("search-title")))
                     .child(
                         div()
                             .text_sm()
                             .text_color(cx.theme().muted_foreground)
-                            .child(format!("{count} anime")),
+                            .child(t!("anime-count", count = count)),
                     )
                     .child(div().flex_1())
                     .child(anime_view::sort_menu(&self.view, cx))
@@ -293,7 +294,7 @@ impl Render for SearchPage {
                     .child(
                         Button::new("search")
                             .primary()
-                            .label("Search")
+                            .label(t!("search-button"))
                             .loading(self.searching)
                             .on_click(cx.listener(|this, _, window, cx| this.run(window, cx))),
                     )
@@ -306,7 +307,7 @@ impl Render for SearchPage {
                                 Button::new("previous-season")
                                     .icon(IconName::ChevronLeft)
                                     .ghost()
-                                    .tooltip("Previous season")
+                                    .tooltip(t!("search-previous-season"))
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.browse(-1, window, cx)
                                     })),
@@ -314,7 +315,7 @@ impl Render for SearchPage {
                             .child(
                                 Button::new("this-season")
                                     .ghost()
-                                    .label("This season")
+                                    .label(t!("search-this-season"))
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.browse(0, window, cx)
                                     })),
@@ -323,7 +324,7 @@ impl Render for SearchPage {
                                 Button::new("next-season")
                                     .icon(IconName::ChevronRight)
                                     .ghost()
-                                    .tooltip("Next season")
+                                    .tooltip(t!("search-next-season"))
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.browse(1, window, cx)
                                     })),
@@ -335,7 +336,7 @@ impl Render for SearchPage {
                 page.child(
                     h_flex().justify_center().child(
                         Button::new("more")
-                            .label("Load more")
+                            .label(t!("search-load-more"))
                             .loading(self.searching)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 if let Some(next) = this.next.take() {
