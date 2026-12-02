@@ -170,6 +170,7 @@ pub fn run(startup: Startup, instance: Option<UnboundedReceiver<Request>>) -> Re
         start_tracking(&model, cx);
         start_refreshing(&model, cx);
         start_update_checks(&model, cx);
+        start_episode_notices(&model, cx);
 
         tracing::debug!("Opening the main window");
         let Some(main_window) = show_main_window(&model, cx) else {
@@ -333,6 +334,23 @@ fn start_refreshing(model: &Entity<Model>, cx: &mut App) {
     .detach();
 }
 
+/// Looks for newly aired episodes every minute. Airing times are exact to
+/// the minute, and a check is only arithmetic on data already loaded.
+fn start_episode_notices(model: &Entity<Model>, cx: &mut App) {
+    let model = model.downgrade();
+    cx.spawn(async move |cx| {
+        loop {
+            if model.update(cx, Model::check_new_episodes).is_err() {
+                break;
+            }
+            cx.background_executor()
+                .timer(Duration::from_secs(60))
+                .await;
+        }
+    })
+    .detach();
+}
+
 /// Checks for a newer release at start and then once a day, since Shiori
 /// can stay in the tray for weeks.
 fn start_update_checks(model: &Entity<Model>, cx: &mut App) {
@@ -385,13 +403,14 @@ fn start_tracking(model: &Entity<Model>, cx: &mut App) {
 
 /// Shows a desktop notification. On Linux this is a D-Bus call that can
 /// take a moment, so it runs off the UI thread.
-fn notify(summary: &'static str, body: String) {
+pub(super) fn notify(summary: impl Into<String>, body: String) {
+    let summary = summary.into();
     let spawned = std::thread::Builder::new()
         .name("shiori-notify".into())
         .spawn(move || {
             if let Err(error) = notify_rust::Notification::new()
                 .appname("Shiori")
-                .summary(summary)
+                .summary(&summary)
                 .body(&body)
                 .show()
             {

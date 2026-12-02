@@ -4,7 +4,7 @@
 //! runtime; their answers come back to the main thread and are applied to
 //! `AppState` there, so the state is never shared across threads.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
 use std::time::Duration;
 
@@ -19,6 +19,7 @@ use shiori_sync::{Account, PageToken, Service, ServiceError};
 
 use shiori_app::service::ActiveService;
 
+use shiori_app::episode_notices::{new_episode_notices, notification_text};
 use shiori_app::posters;
 use shiori_app::startup::Context as Startup;
 use shiori_app::state::{AppEvent, AppState};
@@ -698,6 +699,34 @@ impl Model {
             self.session.inspector_hidden = hidden;
             self.session_changed(cx);
             cx.notify();
+        }
+    }
+
+    // ---- New episode notifications ---------------------------------------
+
+    /// Announces episodes aired since the last look. With notifications
+    /// off it still keeps count, so turning them on later does not bring a
+    /// pile of old news.
+    pub fn check_new_episodes(&mut self, cx: &mut Context<Self>) {
+        let mut seen: BTreeMap<AnimeId, u32> = self
+            .session
+            .seen_episodes
+            .iter()
+            .filter_map(|(id, &episode)| Some((AnimeId(id.parse().ok()?), episode)))
+            .collect();
+        let notices = new_episode_notices(self.state(), Timestamp::now(), &mut seen);
+        let stored: BTreeMap<String, u32> = seen
+            .into_iter()
+            .map(|(id, episode)| (id.0.to_string(), episode))
+            .collect();
+        if stored != self.session.seen_episodes {
+            self.session.seen_episodes = stored;
+            self.session_changed(cx);
+        }
+        if self.state().settings.notify_new_episodes
+            && let Some((summary, body)) = notification_text(self.state(), &notices)
+        {
+            super::notify(summary, body);
         }
     }
 

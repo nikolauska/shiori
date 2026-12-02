@@ -4,6 +4,7 @@
 pub mod airing;
 pub mod backup;
 pub mod detection;
+pub mod episode_notices;
 pub mod export;
 pub mod home;
 pub mod import;

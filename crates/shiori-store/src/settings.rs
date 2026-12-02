@@ -49,6 +49,8 @@ pub struct Settings {
     pub color_scheme: ColorScheme,
     /// Look for a newer Shiori release on GitHub and say when there is one.
     pub check_for_updates: bool,
+    /// A desktop notification when an episode of a Watching anime airs.
+    pub notify_new_episodes: bool,
     pub service: ServiceId,
     /// `None` until the user has chosen; Shiori asks on start until then.
     pub list: Option<ListLocation>,
@@ -79,6 +81,7 @@ impl Default for Settings {
         Self {
             color_scheme: ColorScheme::System,
             check_for_updates: true,
+            notify_new_episodes: true,
             service: ServiceId::AniList,
             list: None,
             sync_enabled: true,
@@ -162,6 +165,7 @@ fn read(doc: &DocumentMut) -> Settings {
             _ => d.color_scheme,
         },
         check_for_updates: bool_at("app.checkForUpdates", d.check_for_updates),
+        notify_new_episodes: bool_at("app.notifyNewEpisodes", d.notify_new_episodes),
         service: match str_at("sync.service") {
             Some("myanimelist") => ServiceId::MyAnimeList,
             Some("kitsu") => ServiceId::Kitsu,
@@ -233,6 +237,7 @@ fn write(doc: &mut DocumentMut, s: &Settings) {
         ),
     );
     set("app.checkForUpdates", Some(s.check_for_updates.into()));
+    set("app.notifyNewEpisodes", Some(s.notify_new_episodes.into()));
     set("sync.service", Some(service_key(s.service).into()));
     set(
         "sync.list",
@@ -377,6 +382,7 @@ mod tests {
         Settings {
             color_scheme: ColorScheme::Dark,
             check_for_updates: false,
+            notify_new_episodes: false,
             service: ServiceId::Kitsu,
             list: Some(ListLocation::Local),
             sync_enabled: false,

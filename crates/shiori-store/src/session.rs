@@ -63,6 +63,11 @@ pub struct Session {
     pub anime_list: ListView,
     pub search_list: ListView,
     pub search_filters: SearchFilters,
+    /// Per anime id, the last aired episode Shiori has seen, so a new
+    /// episode is announced once: not again after a restart, and still
+    /// when it aired while Shiori was closed. Keys are strings because
+    /// TOML tables have no number keys.
+    pub seen_episodes: std::collections::BTreeMap<String, u32>,
 }
 
 impl Session {
@@ -108,6 +113,7 @@ mod tests {
                 kind: Some(AnimeType::Tv),
                 status: Some(AiringStatus::Airing),
             },
+            seen_episodes: [("21".to_owned(), 7)].into(),
         };
         session.save(&path).unwrap();
         assert_eq!(Session::load(&path).unwrap(), session);

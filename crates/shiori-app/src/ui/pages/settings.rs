@@ -1069,6 +1069,15 @@ impl SettingsView {
                     cx,
                 )))
                 .child(div().h_3())
+                .child(widgets::section_label("Notifications", cx))
+                .child(self.switch(
+                    "notify-new-episodes",
+                    "Tell me when a new episode of an anime I'm watching airs",
+                    d.notify_new_episodes,
+                    |s, v| s.notify_new_episodes = v,
+                    cx,
+                ))
+                .child(div().h_3())
                 .child(widgets::section_label("Updates", cx))
                 .child(self.switch(
                     "check-for-updates",
