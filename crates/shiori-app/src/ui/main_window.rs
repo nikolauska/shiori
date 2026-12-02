@@ -25,8 +25,8 @@ use super::model::{Model, UiRequest};
 use super::now_playing;
 use super::pages::{self, Page};
 use super::{
-    About, FocusSearch, GoBack, GoForward, PlayNext, PlayRandom, Synchronize, ToggleInspector,
-    style,
+    About, FocusSearch, GoBack, GoForward, PlayNext, PlayRandom, ShowShortcuts, Synchronize,
+    ToggleInspector, shortcuts, style,
 };
 
 /// Below this window width the inspector does not fit beside the list, and
@@ -437,6 +437,10 @@ impl MainWindow {
             PopupMenuItem::new("Settings...")
                 .on_click(move |_, window, cx| pages::settings::open(&model, window, cx)),
         )
+        .item(
+            PopupMenuItem::new("Keyboard shortcuts")
+                .on_click(|_, window, cx| shortcuts::open(window, cx)),
+        )
         .item(PopupMenuItem::new("About").on_click(move |_, window, cx| {
             let _ = v2.update(cx, |this, cx| this.about(&About, window, cx));
         }))
@@ -795,6 +799,7 @@ impl Render for MainWindow {
             )
             .on_action(cx.listener(Self::synchronize))
             .on_action(cx.listener(Self::about))
+            .on_action(|_: &ShowShortcuts, window, cx| shortcuts::open(window, cx))
             .on_action(cx.listener(Self::toggle_inspector))
             .on_action(cx.listener(Self::focus_search))
             .on_action(cx.listener(Self::play_next))

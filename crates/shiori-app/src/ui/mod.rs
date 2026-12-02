@@ -17,6 +17,7 @@ mod numbering;
 mod numbering_editor;
 mod pages;
 mod poster;
+mod shortcuts;
 mod style;
 mod tracker;
 mod tray;
@@ -53,7 +54,8 @@ gpui::actions!(
         ToggleInspector,
         FocusSearch,
         PlayNext,
-        PlayRandom
+        PlayRandom,
+        ShowShortcuts
     ]
 );
 
@@ -84,12 +86,14 @@ pub fn run(startup: Startup, instance: Option<UnboundedReceiver<Request>>) -> Re
             KeyBinding::new("ctrl-i", ToggleInspector, None),
             KeyBinding::new("ctrl-n", PlayNext, None),
             KeyBinding::new("ctrl-r", PlayRandom, None),
+            KeyBinding::new("ctrl-/", ShowShortcuts, None),
             KeyBinding::new("enter", anime_view::OpenSelected, Some("AnimeView")),
             // "+" is shift-= on most layouts; = alone is accepted too so the
-            // key works without Shift.
-            KeyBinding::new("+", anime_view::Increment, Some("AnimeView")),
+            // key works without Shift. "+" comes last because the latest
+            // binding is the one the shortcuts sheet shows.
             KeyBinding::new("shift-=", anime_view::Increment, Some("AnimeView")),
             KeyBinding::new("=", anime_view::Increment, Some("AnimeView")),
+            KeyBinding::new("+", anime_view::Increment, Some("AnimeView")),
             KeyBinding::new("-", anime_view::Decrement, Some("AnimeView")),
             KeyBinding::new(
                 "enter",

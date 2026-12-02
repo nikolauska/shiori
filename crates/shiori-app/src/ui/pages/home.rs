@@ -1,10 +1,13 @@
 //! Home: anime with new episodes to watch, and what airs this week.
 
 use gpui::{
-    Context, Entity, IntoElement, ParentElement, Render, SharedString, Styled, Subscription,
-    Window, div, prelude::*, px,
+    Context, Entity, IntoElement, ParentElement, Render, ScrollHandle, SharedString, Styled,
+    Subscription, Window, div, linear_color_stop, linear_gradient, point, prelude::*, px,
 };
-use gpui_component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
+use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::{
+    ActiveTheme as _, Disableable as _, IconName, Sizable as _, StyledExt as _, h_flex, v_flex,
+};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use shiori_core::AnimeId;
@@ -16,6 +19,9 @@ use crate::ui::{poster, style};
 
 pub struct HomePage {
     model: Entity<Model>,
+    /// The Continue watching row, whose position decides which edges fade
+    /// and which arrow buttons work.
+    strip: ScrollHandle,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -24,8 +30,25 @@ impl HomePage {
         let subscriptions = vec![cx.observe(&model, |_, _, cx| cx.notify())];
         Self {
             model,
+            strip: ScrollHandle::new(),
             _subscriptions: subscriptions,
         }
+    }
+
+    /// Scrolls the Continue watching row by one row width, so the cards
+    /// that were cut off at the edge come fully into view.
+    fn scroll_strip(&mut self, forward: bool, cx: &mut Context<Self>) {
+        let width = self.strip.bounds().size.width;
+        let max = self.strip.max_offset().x;
+        let offset = self.strip.offset();
+        // gpui counts the offset down from 0 as the content moves left.
+        let x = if forward {
+            (offset.x - width).max(-max)
+        } else {
+            (offset.x + width).min(px(0.))
+        };
+        self.strip.set_offset(point(x, offset.y));
+        cx.notify();
     }
 
     /// Clicking an anime shows it in the Watching list with the inspector.
@@ -33,7 +56,7 @@ impl HomePage {
         crate::ui::inspector::open(&self.model, id, window, cx);
     }
 
-    fn render_continue(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_continue(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let items = continue_watching(self.model.read(cx).state());
         let muted = cx.theme().muted_foreground;
         let cards = items.into_iter().map(|(id, new)| {
@@ -81,11 +104,68 @@ impl HomePage {
                 )
                 .on_click(cx.listener(move |this, _, window, cx| this.open(id, window, cx)))
         });
-        let mut cards = cards.peekable();
-        let empty = cards.peek().is_none();
+        // Built now: the rest of this section needs `cx` again.
+        let cards: Vec<_> = cards.collect();
+        let empty = cards.is_empty();
+
+        // The handle holds what the last paint measured; a resize or new
+        // cards can change it after this render, so look again next frame
+        // and render once more only if it moved.
+        let offset = self.strip.offset();
+        let max = self.strip.max_offset().x;
+        cx.on_next_frame(window, move |this, _, cx| {
+            if this.strip.offset() != offset || this.strip.max_offset().x != max {
+                cx.notify();
+            }
+        });
+        // Half a pixel of slack: offsets are fractional after scrolling.
+        let more_left = offset.x < px(-0.5);
+        let more_right = offset.x > -max + px(0.5);
+        let fade = |to_right: bool| {
+            let bg = cx.theme().background;
+            let (from, to) = (bg.opacity(0.), bg);
+            let (start, end) = if to_right { (from, to) } else { (to, from) };
+            div()
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .w(px(56.))
+                .when(to_right, |d| d.right_0())
+                .when(!to_right, |d| d.left_0())
+                .bg(linear_gradient(
+                    90.,
+                    linear_color_stop(start, 0.),
+                    linear_color_stop(end, 1.),
+                ))
+        };
+        let arrows = (more_left || more_right).then(|| {
+            h_flex()
+                .gap_1()
+                .child(
+                    Button::new("continue-back")
+                        .icon(IconName::ChevronLeft)
+                        .xsmall()
+                        .ghost()
+                        .disabled(!more_left)
+                        .on_click(cx.listener(|this, _, _, cx| this.scroll_strip(false, cx))),
+                )
+                .child(
+                    Button::new("continue-forward")
+                        .icon(IconName::ChevronRight)
+                        .xsmall()
+                        .ghost()
+                        .disabled(!more_right)
+                        .on_click(cx.listener(|this, _, _, cx| this.scroll_strip(true, cx))),
+                )
+        });
         v_flex()
             .gap_2()
-            .child(div().font_semibold().child("Continue watching"))
+            .child(
+                h_flex()
+                    .justify_between()
+                    .child(div().font_semibold().child("Continue watching"))
+                    .children(arrows),
+            )
             .when(empty, |section| {
                 section.child(
                     div()
@@ -95,11 +175,21 @@ impl HomePage {
                 )
             })
             .child(
-                h_flex()
-                    .id("continue-strip")
-                    .gap_3()
-                    .overflow_x_scroll()
-                    .children(cards),
+                div()
+                    .relative()
+                    .child(
+                        h_flex()
+                            .id("continue-strip")
+                            .gap_3()
+                            .overflow_x_scroll()
+                            .track_scroll(&self.strip)
+                            // Scrolling by wheel or touchpad moves the edges
+                            // too, which this view only learns by rendering.
+                            .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
+                            .children(cards),
+                    )
+                    .when(more_left, |strip| strip.child(fade(false)))
+                    .when(more_right, |strip| strip.child(fade(true))),
             )
     }
 
@@ -214,7 +304,7 @@ impl HomePage {
 }
 
 impl Render for HomePage {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let today = jiff::ZonedDateTime::now()
             .strftime("%A, %-d %B")
             .to_string();
@@ -238,7 +328,7 @@ impl Render for HomePage {
                             .child(today),
                     ),
             )
-            .child(self.render_continue(cx))
+            .child(self.render_continue(window, cx))
             .child(self.render_schedule(cx))
     }
 }

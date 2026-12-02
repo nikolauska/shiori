@@ -12,7 +12,6 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonGroup, ButtonVariants as _};
 use gpui_component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
-use gpui_component::rating::Rating;
 use gpui_component::select::{Select, SelectEvent, SelectState};
 use gpui_component::switch::Switch;
 use gpui_component::tab::{Tab, TabBar};
@@ -34,7 +33,7 @@ use shiori_app::service::anime_page_url;
 use shiori_app::list_view::{airing_label, new_episodes};
 use shiori_app::state::AppEvent;
 
-use super::icons::{self, AppIcon};
+use super::icons;
 use super::library::PlayChoice;
 use super::model::Model;
 use super::widgets::Choice;
@@ -121,6 +120,9 @@ pub struct Inspector {
     /// asked for the rest; another anime starts folded again.
     tags_open: bool,
     synopsis_open: bool,
+    /// The star under the pointer, counted from 1, so the label can say what
+    /// a click would set before the user commits to it.
+    score_hover: Option<usize>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -228,6 +230,7 @@ impl Inspector {
             saved_shown: false,
             tags_open: false,
             synopsis_open: false,
+            score_hover: None,
             _subscriptions: subscriptions,
         };
         inspector.reload(window, cx);
@@ -268,6 +271,7 @@ impl Inspector {
     fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.tags_open = false;
         self.synopsis_open = false;
+        self.score_hover = None;
         self.load_entry(window, cx);
         self.load_settings(window, cx);
     }
@@ -646,38 +650,70 @@ impl Inspector {
         // lower one, as AniList shows it.
         let lit = steps.iter().filter(|&&v| v <= score).count();
         let max = steps.len();
-        // Empty stars already say "no score".
-        let label = if score == 0 {
-            String::new()
-        } else if named {
-            named_label
-        } else {
-            format!("{lit}/{max}")
+        // Worked out now, while the state is borrowed, for every star count.
+        let star_labels: Vec<String> = (0..=max)
+            .map(|stars| {
+                let value = stars.checked_sub(1).map_or(0, |ix| steps[ix]);
+                if named {
+                    format::score_label(state, value)
+                } else {
+                    format!("{stars}/{max}")
+                }
+            })
+            .collect();
+        let star_label = |stars: usize| star_labels[stars].clone();
+        // Clicking the top lit star clears the score, so hovering it says so
+        // rather than offering the score that is already set.
+        let hover = self.score_hover.filter(|&star| star <= max);
+        let label = match hover {
+            Some(star) if star == lit => "Clear score".to_owned(),
+            Some(star) => format!("Set to {}", star_label(star)),
+            // Empty stars already say "no score".
+            None if score == 0 => String::new(),
+            None if named => named_label,
+            None => star_label(lit),
         };
+        // Our own row instead of gpui-component's Rating, which keeps the
+        // hovered star to itself and so cannot drive the label.
+        let shown = hover.unwrap_or(lit);
+        let active = cx.theme().yellow;
+        let muted = cx.theme().muted_foreground;
+        let stars = (1..=max).map(|star| {
+            let steps = steps.clone();
+            div()
+                .id(("score-star", star))
+                .p_0p5()
+                .flex_none()
+                .cursor_pointer()
+                .text_color(if star <= shown { active } else { muted })
+                .child(
+                    Icon::new(if star <= lit {
+                        IconName::StarFill
+                    } else {
+                        IconName::Star
+                    })
+                    .xsmall(),
+                )
+                .on_hover(cx.listener(move |this, &hovered: &bool, _, cx| {
+                    // Moving between stars leaves one before entering the
+                    // next, so only clear the hover that is still ours.
+                    if hovered {
+                        this.score_hover = Some(star);
+                    } else if this.score_hover == Some(star) {
+                        this.score_hover = None;
+                    }
+                    cx.notify();
+                }))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    let stars = if star == lit { 0 } else { star };
+                    let value = stars.checked_sub(1).map_or(0, |ix| steps[ix]);
+                    this.save(window, cx, |e| e.score = value);
+                }))
+        });
         h_flex()
             .gap_2()
-            .child(
-                Rating::new("score")
-                    .xsmall()
-                    .max(max)
-                    .value(lit)
-                    .on_click(cx.listener(move |this, &stars: &usize, window, cx| {
-                        // Rating reports one less than the star clicked when
-                        // that star was already lit; recover the star, then
-                        // treat a click on the top lit star as clearing and
-                        // any other as "this many".
-                        let clicked = if stars < lit { stars + 1 } else { stars };
-                        let stars = if clicked == lit { 0 } else { clicked };
-                        let value = stars.checked_sub(1).map_or(0, |ix| steps[ix]);
-                        this.save(window, cx, |e| e.score = value);
-                    })),
-            )
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(label),
-            )
+            .child(h_flex().flex_nowrap().children(stars))
+            .child(div().text_xs().text_color(muted).child(label))
             .into_any_element()
     }
 
@@ -727,21 +763,42 @@ impl Inspector {
                         cx,
                     ))
                 }));
-        let dates = h_flex()
-            .gap_1()
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(Input::new(&self.started).small()),
-            )
-            .child(Icon::new(AppIcon::ArrowRight).xsmall().text_color(muted))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(Input::new(&self.completed).small()),
-            );
+        // Two boxes side by side cut the placeholder to "YYYY-MM-", so each
+        // date gets its own row, with room for Today while it is empty.
+        let date_field = |id: &'static str,
+                          input: &Entity<InputState>,
+                          date: FuzzyDate,
+                          set: fn(&mut ListEntry, FuzzyDate),
+                          cx: &mut Context<Self>| {
+            h_flex()
+                .gap_1()
+                .child(div().w(px(120.)).child(Input::new(input).small()))
+                .when(date.is_empty(), |row| {
+                    row.child(Button::new(id).xsmall().ghost().label("Today").on_click(
+                        cx.listener(move |this, _, window, cx| {
+                            // The user's own day, not Japan's: this is
+                            // when they started or finished, not an
+                            // airing date.
+                            let today = FuzzyDate::from(jiff::ZonedDateTime::now().date());
+                            this.save(window, cx, |e| set(e, today));
+                        }),
+                    ))
+                })
+        };
+        let started = date_field(
+            "started-today",
+            &self.started,
+            entry.date_started,
+            |e, d| e.date_started = d,
+            cx,
+        );
+        let completed = date_field(
+            "completed-today",
+            &self.completed,
+            entry.date_completed,
+            |e, d| e.date_completed = d,
+            cx,
+        );
         let rewatch = h_flex()
             .gap_3()
             .child(
@@ -783,7 +840,8 @@ impl Inspector {
             )
             .child(Self::row("Episodes", stepper, cx))
             .child(Self::row("Score", self.score_control(entry.score, cx), cx))
-            .child(Self::row("Dates", dates, cx))
+            .child(Self::row("Started", started, cx))
+            .child(Self::row("Completed", completed, cx))
             .child(Self::row("Rewatching", rewatch, cx))
             .child(Self::row(
                 "Notes",
