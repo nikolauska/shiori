@@ -13,6 +13,7 @@ pub mod mal_xml;
 pub mod palette;
 pub mod posters;
 pub mod refresh;
+pub mod sequels;
 pub mod service;
 pub mod single_instance;
 pub mod startup;

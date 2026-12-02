@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use gpui::{Context, EventEmitter, SharedString, Task};
 use jiff::Timestamp;
-use shiori_core::{AnimeId, AnimeSettings, ListEntry, Relation, SearchParams};
+use shiori_core::{AnimeId, AnimeSettings, ListEntry, ListStatus, Relation, SearchParams};
 use shiori_store::{SecretKey, Session, Settings};
 use shiori_sync::anilist::AniList;
 use shiori_sync::queue::{Request, Step};
@@ -303,6 +303,9 @@ impl Model {
     // ---- Edits ------------------------------------------------------------
 
     pub fn save_entry(&mut self, entry: ListEntry, cx: &mut Context<Self>) {
+        let id = entry.anime_id;
+        let finished = entry.status == ListStatus::Completed
+            && self.state().entries.get(&id).map(|e| e.status) != Some(ListStatus::Completed);
         // Every save from the UI is the user's own edit or the tracker's,
         // so every one can be undone.
         let result = self
@@ -310,6 +313,29 @@ impl Model {
             .edit(&mut self.startup.state, entry, Timestamp::now());
         self.apply_undoable(result, cx);
         self.queue_settled(cx);
+        // Finishing a show is when its sequel is worth offering; loaded in
+        // the background, the inspector shows it once it arrives.
+        if finished && !self.relations.contains_key(&id) && !self.sequel_dismissed(id) {
+            self.fetch_relations(id, cx, |_, result, cx| {
+                if let Err(error) = result {
+                    tracing::warn!("Could not load related anime: {error}");
+                }
+                cx.notify();
+            });
+        }
+    }
+
+    pub fn sequel_dismissed(&self, completed: AnimeId) -> bool {
+        self.session.dismissed_sequels.contains(&completed.0)
+    }
+
+    /// Stops offering a sequel after `completed`, for good.
+    pub fn dismiss_sequel(&mut self, completed: AnimeId, cx: &mut Context<Self>) {
+        if !self.sequel_dismissed(completed) {
+            self.session.dismissed_sequels.push(completed.0);
+            self.session_changed(cx);
+            cx.notify();
+        }
     }
 
     /// Applies an edit's events, then names the edit with Undo beside it.

@@ -68,6 +68,8 @@ pub struct Session {
     /// when it aired while Shiori was closed. Keys are strings because
     /// TOML tables have no number keys.
     pub seen_episodes: std::collections::BTreeMap<String, u32>,
+    /// Ids of completed anime whose "up next" sequel the user dismissed.
+    pub dismissed_sequels: Vec<u32>,
 }
 
 impl Session {
@@ -114,6 +116,7 @@ mod tests {
                 status: Some(AiringStatus::Airing),
             },
             seen_episodes: [("21".to_owned(), 7)].into(),
+            dismissed_sequels: vec![21],
         };
         session.save(&path).unwrap();
         assert_eq!(Session::load(&path).unwrap(), session);

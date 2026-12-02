@@ -31,6 +31,7 @@ use shiori_sync::anilist::score::{ScoreFormat, rating_list};
 use shiori_app::service::anime_page_url;
 
 use shiori_app::list_view::{airing_label, new_episodes};
+use shiori_app::sequels::{sequel_to_offer, status_for as sequel_status};
 use shiori_app::state::AppEvent;
 
 use super::actions;
@@ -814,6 +815,99 @@ impl Inspector {
             .into_any_element()
     }
 
+    /// After a finished anime, its sequel if the user does not have it,
+    /// ready to add in one click.
+    fn render_up_next(&self, completed: AnimeId, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let model = self.model.read(cx);
+        if model.sequel_dismissed(completed) {
+            return None;
+        }
+        let sequel = sequel_to_offer(model.state(), model.relations.get(&completed)?)?;
+        let state = model.state();
+        let anime = state.anime.get(&sequel)?;
+        let title: SharedString = state.title(sequel).into();
+        let status = sequel_status(state, sequel, format::today_in_japan());
+        let meta = [
+            format::airing_label(anime, format::today_in_japan()).to_owned(),
+            format::type_label(anime.kind).to_owned(),
+            format::season_label(anime.date_started),
+        ]
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ");
+        let muted = cx.theme().muted_foreground;
+        let add_label = format!("Add to {}", format::status_label(status));
+        Some(
+            h_flex()
+                .mx_4()
+                .my_1()
+                .p_2()
+                .gap_3()
+                .rounded_md()
+                .border_1()
+                .border_color(cx.theme().border)
+                .bg(style::accent_soft(cx))
+                .child(
+                    div()
+                        .w(px(36.))
+                        .h(px(52.))
+                        .flex_none()
+                        .rounded_sm()
+                        .overflow_hidden()
+                        .child(poster::view(&self.model, sequel, cx)),
+                )
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_0p5()
+                        .child(div().text_xs().text_color(muted).child("Up next"))
+                        .child(div().text_sm().font_semibold().truncate().child(title))
+                        .child(div().text_xs().text_color(muted).truncate().child(meta))
+                        .child(
+                            h_flex()
+                                .pt_1()
+                                .gap_1()
+                                .child(
+                                    Button::new("up-next-add")
+                                        .xsmall()
+                                        .primary()
+                                        .label(add_label)
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            let mut entry = ListEntry::new(sequel);
+                                            entry.status = status;
+                                            this.model.update(cx, |model, cx| {
+                                                model.save_entry(entry, cx)
+                                            });
+                                        })),
+                                )
+                                .child(
+                                    Button::new("up-next-show")
+                                        .xsmall()
+                                        .ghost()
+                                        .label("Show")
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            open(&this.model, sequel, window, cx)
+                                        })),
+                                ),
+                        ),
+                )
+                .child(
+                    Button::new("up-next-dismiss")
+                        .xsmall()
+                        .ghost()
+                        .icon(IconName::Close)
+                        .tooltip("Don't suggest it again")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.model
+                                .update(cx, |model, cx| model.dismiss_sequel(completed, cx))
+                        })),
+                )
+                .into_any_element(),
+        )
+    }
+
     /// The five statuses as icon buttons, so every choice is in sight. The
     /// chosen one also carries its name; the rest say it on hover.
     fn status_buttons(&self, current: Option<ListStatus>, cx: &mut Context<Self>) -> ButtonGroup {
@@ -1038,6 +1132,11 @@ impl Inspector {
                     .px_4()
                     .py_1()
                     .child(self.status_buttons(Some(entry.status), cx)),
+            )
+            .children(
+                (entry.status == ListStatus::Completed)
+                    .then(|| self.render_up_next(id, cx))
+                    .flatten(),
             )
             .child(Self::row("Episodes", stepper, cx))
             .child(Self::row("Score", self.score_control(entry.score, cx), cx))
