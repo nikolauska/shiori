@@ -42,6 +42,12 @@ fn edit_all(
     change: impl Fn(&mut ListEntry, Option<&Anime>),
 ) {
     model.update(cx, |model, cx| {
+        // One change to several anime is one Undo step; a single anime
+        // keeps the description of what changed.
+        let grouped = ids.len() > 1;
+        if grouped {
+            model.begin_undo_group(format!("Changed {} anime", ids.len()));
+        }
         for &id in ids {
             let state = model.state();
             let mut entry = state
@@ -52,6 +58,9 @@ fn edit_all(
                 .unwrap_or_else(|| ListEntry::new(id));
             change(&mut entry, state.anime.get(&id));
             model.save_entry(entry, cx);
+        }
+        if grouped {
+            model.finish_undo_group(cx);
         }
     });
 }
@@ -536,8 +545,15 @@ fn confirm_remove(
         let ids = ids.clone();
         Rc::new(move |cx: &mut App| {
             model.update(cx, |model, cx| {
+                let grouped = ids.len() > 1;
+                if grouped {
+                    model.begin_undo_group(format!("Removed {} anime from the list", ids.len()));
+                }
                 for &id in &ids {
                     model.remove_entry(id, cx);
+                }
+                if grouped {
+                    model.finish_undo_group(cx);
                 }
             })
         })

@@ -55,7 +55,8 @@ gpui::actions!(
         FocusSearch,
         PlayNext,
         PlayRandom,
-        ShowShortcuts
+        ShowShortcuts,
+        Undo
     ]
 );
 
@@ -87,6 +88,9 @@ pub fn run(startup: Startup, instance: Option<UnboundedReceiver<Request>>) -> Re
             KeyBinding::new("ctrl-n", PlayNext, None),
             KeyBinding::new("ctrl-r", PlayRandom, None),
             KeyBinding::new("ctrl-/", ShowShortcuts, None),
+            // Text boxes bind Ctrl+Z in their own context, which gpui prefers
+            // over this one, so typing still undoes typing.
+            KeyBinding::new("ctrl-z", Undo, None),
             KeyBinding::new("enter", anime_view::OpenSelected, Some("AnimeView")),
             // "+" is shift-= on most layouts; = alone is accepted too so the
             // key works without Shift. "+" comes last because the latest

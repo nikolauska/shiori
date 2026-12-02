@@ -26,7 +26,7 @@ use super::now_playing;
 use super::pages::{self, Page};
 use super::{
     About, FocusSearch, GoBack, GoForward, PlayNext, PlayRandom, ShowShortcuts, Synchronize,
-    ToggleInspector, shortcuts, style,
+    ToggleInspector, Undo, shortcuts, style,
 };
 
 /// Below this window width the inspector does not fit beside the list, and
@@ -271,6 +271,18 @@ impl MainWindow {
 
     fn focus_search(&mut self, _: &FocusSearch, window: &mut Window, cx: &mut Context<Self>) {
         self.search.update(cx, |input, cx| input.focus(window, cx));
+    }
+
+    fn undo(&mut self, _: &Undo, window: &mut Window, cx: &mut Context<Self>) {
+        // gpui runs this binding even after a focused text box handled its
+        // own Ctrl+Z, so typing would also take back a list edit.
+        let typing = window
+            .context_stack()
+            .iter()
+            .any(|context| context.contains("Input"));
+        if !typing {
+            self.model.update(cx, |model, cx| model.undo(cx));
+        }
     }
 
     fn synchronize(&mut self, _: &Synchronize, _: &mut Window, cx: &mut Context<Self>) {
@@ -704,6 +716,21 @@ impl MainWindow {
                         .child(status.text.clone()),
                 ),
             })
+            // Shown while media plays too, when the bar hides the message:
+            // a wrong update by the tracker is the edit most worth undoing.
+            .when(status.undoable, |bar| {
+                bar.child(
+                    Button::new("undo")
+                        .xsmall()
+                        .outline()
+                        .label("Undo")
+                        .tooltip(format!("Undo: {} (Ctrl+Z)", status.text))
+                        // A click means this button, wherever the focus is.
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.model.update(cx, |model, cx| model.undo(cx))
+                        })),
+                )
+            })
             // A local list has no sync state, and the sidebar already says
             // where the list is, so only the refresh button stays.
             .when(!local, |bar| {
@@ -799,6 +826,7 @@ impl Render for MainWindow {
             )
             .on_action(cx.listener(Self::synchronize))
             .on_action(cx.listener(Self::about))
+            .on_action(cx.listener(Self::undo))
             .on_action(|_: &ShowShortcuts, window, cx| shortcuts::open(window, cx))
             .on_action(cx.listener(Self::toggle_inspector))
             .on_action(cx.listener(Self::focus_search))

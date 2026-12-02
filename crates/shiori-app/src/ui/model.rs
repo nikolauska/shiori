@@ -22,6 +22,7 @@ use shiori_app::service::ActiveService;
 use shiori_app::posters;
 use shiori_app::startup::Context as Startup;
 use shiori_app::state::{AppEvent, AppState};
+use shiori_app::undo::UndoLog;
 use shiori_app::update::Release;
 
 use super::format;
@@ -36,6 +37,9 @@ pub struct Status {
     pub is_error: bool,
     /// A request is in flight.
     pub busy: bool,
+    /// The text describes an edit that Undo takes back, so the status line
+    /// offers the button. Any later message replaces it.
+    pub undoable: bool,
 }
 
 pub struct Model {
@@ -79,6 +83,8 @@ pub struct Model {
     /// `update` because the check can find it while the window is closed to
     /// the tray; the window then shows it when it opens again.
     pub update_noticed: bool,
+    /// Edits made in the app, newest last, for Undo.
+    undo: UndoLog,
 }
 
 impl EventEmitter<AppEvent> for Model {}
@@ -141,6 +147,7 @@ impl Model {
             confirm_hook: None,
             update: None,
             update_noticed: false,
+            undo: UndoLog::default(),
         })
     }
 
@@ -207,13 +214,21 @@ impl Model {
     pub fn set_status(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
         self.status.text = text.into();
         self.status.is_error = false;
+        self.status.undoable = false;
         cx.notify();
     }
 
     pub(super) fn set_error(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
         self.status.text = text.into();
         self.status.is_error = true;
+        self.status.undoable = false;
         cx.notify();
+    }
+
+    /// Names the edit just made, with Undo beside it.
+    fn set_undoable(&mut self, label: String, cx: &mut Context<Self>) {
+        self.set_status(label, cx);
+        self.status.undoable = true;
     }
 
     /// Runs `request` on the network thread and hands its result to `then`
@@ -253,6 +268,9 @@ impl Model {
                 AppEvent::AnimeDeleted { title, .. } => {
                     self.set_status(format!("Anime removed from database: {title}"), cx);
                 }
+                // The old entries belong to another list now; putting them
+                // back would write them into this one.
+                AppEvent::ListReplaced => self.undo.clear(),
                 _ => {}
             }
             cx.emit(event);
@@ -280,10 +298,56 @@ impl Model {
     // ---- Edits ------------------------------------------------------------
 
     pub fn save_entry(&mut self, entry: ListEntry, cx: &mut Context<Self>) {
-        // Every save from the UI is the user's own edit or the tracker's.
-        let result = self.startup.state.edit_entry(entry, Timestamp::now());
-        self.apply(result, cx);
+        // Every save from the UI is the user's own edit or the tracker's,
+        // so every one can be undone.
+        let result = self
+            .undo
+            .edit(&mut self.startup.state, entry, Timestamp::now());
+        self.apply_undoable(result, cx);
         self.queue_settled(cx);
+    }
+
+    /// Applies an edit's events, then names the edit with Undo beside it.
+    /// The name comes last so that it is what the status line shows, not
+    /// a "queued for update" from the events.
+    fn apply_undoable(
+        &mut self,
+        result: anyhow::Result<(Vec<AppEvent>, Option<String>)>,
+        cx: &mut Context<Self>,
+    ) {
+        match result {
+            Ok((events, label)) => {
+                self.emit(events, cx);
+                if let Some(label) = label {
+                    self.set_undoable(label, cx);
+                }
+            }
+            Err(error) => self.apply(Err(error), cx),
+        }
+    }
+
+    /// Makes the edits until `finish_undo_group` one Undo step.
+    pub fn begin_undo_group(&mut self, label: impl Into<String>) {
+        self.undo.begin(label);
+    }
+
+    pub fn finish_undo_group(&mut self, cx: &mut Context<Self>) {
+        if let Some(label) = self.undo.finish() {
+            self.set_undoable(label, cx);
+        }
+    }
+
+    /// Takes back the newest edit made in the app.
+    pub fn undo(&mut self, cx: &mut Context<Self>) {
+        match self.undo.undo(&mut self.startup.state, Timestamp::now()) {
+            Ok(Some((label, events))) => {
+                self.emit(events, cx);
+                self.set_status(format!("Undone: {label}"), cx);
+                self.queue_settled(cx);
+            }
+            Ok(None) => self.set_status("Nothing to undo.", cx),
+            Err(error) => self.apply(Err(error), cx),
+        }
     }
 
     /// Marks one more or one less episode watched, within 0 and the episode
@@ -311,8 +375,10 @@ impl Model {
     }
 
     pub fn remove_entry(&mut self, id: AnimeId, cx: &mut Context<Self>) {
-        let result = self.startup.state.remove_entry(id, Timestamp::now());
-        self.apply(result, cx);
+        let result = self
+            .undo
+            .remove(&mut self.startup.state, id, Timestamp::now());
+        self.apply_undoable(result, cx);
         self.queue_settled(cx);
     }
 

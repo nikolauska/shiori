@@ -11,7 +11,9 @@ use gpui::{
 use gpui_component::kbd::Kbd;
 use gpui_component::{ActiveTheme as _, StyledExt as _, WindowExt as _, h_flex, v_flex};
 
-use super::{About, FocusSearch, GoBack, GoForward, PlayNext, PlayRandom, Quit, ShowShortcuts};
+use super::{
+    About, FocusSearch, GoBack, GoForward, PlayNext, PlayRandom, Quit, ShowShortcuts, Undo,
+};
 use super::{Synchronize, ToggleInspector, anime_view, pages};
 
 struct Group {
@@ -29,6 +31,7 @@ fn groups() -> Vec<Group> {
             context: None,
             items: vec![
                 ("Search", Box::new(FocusSearch)),
+                ("Undo the last list edit", Box::new(Undo)),
                 ("Synchronize", Box::new(Synchronize)),
                 ("Play next episode", Box::new(PlayNext)),
                 ("Play random anime", Box::new(PlayRandom)),

@@ -17,5 +17,6 @@ pub mod startup;
 pub mod state;
 pub mod sync;
 pub mod tracking;
+pub mod undo;
 pub mod update;
 pub mod upload;
