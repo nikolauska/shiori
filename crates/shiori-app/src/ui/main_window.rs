@@ -7,7 +7,6 @@ use gpui::{
     prelude::*, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_component::notification::Notification;
 use gpui_component::resizable::{ResizableState, h_resizable, resizable_panel};
@@ -21,12 +20,14 @@ use shiori_app::home::continue_watching;
 
 use super::icons::AppIcon;
 use super::inspector::Inspector;
+use super::library::PlayChoice;
 use super::model::{Model, UiRequest};
 use super::now_playing;
 use super::pages::{self, Page};
+use super::palette::Palette;
 use super::{
-    About, FocusSearch, GoBack, GoForward, PlayNext, PlayRandom, ShowShortcuts, Synchronize,
-    ToggleInspector, Undo, shortcuts, style,
+    About, GoBack, GoForward, OpenPalette, PlayNext, PlayRandom, ShowShortcuts, Synchronize,
+    ToggleInspector, Undo, palette, shortcuts, style,
 };
 
 /// Below this window width the inspector does not fit beside the list, and
@@ -39,10 +40,9 @@ pub struct MainWindow {
     page: Page,
     back: Vec<Page>,
     forward: Vec<Page>,
-    search: Entity<InputState>,
-    /// The service the search box placeholder names.
-    search_service: ServiceId,
     pages: pages::Pages,
+    /// Listens to the open command palette; replaced each time it opens.
+    palette: Option<Subscription>,
     inspector: Entity<Inspector>,
     split: Entity<ResizableState>,
     _subscriptions: Vec<Subscription>,
@@ -50,21 +50,8 @@ pub struct MainWindow {
 
 impl MainWindow {
     pub fn new(model: Entity<Model>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let search_service = model.read(cx).state().catalog_service();
-        let search = cx.new(|cx| {
-            InputState::new(window, cx).placeholder(format!("Search {}", search_service.name()))
-        });
         let subscriptions = vec![
             cx.observe(&model, |_, _, cx| cx.notify()),
-            cx.subscribe_in(&search, window, |this, input, event, window, cx| {
-                if let InputEvent::PressEnter { .. } = event {
-                    let text = input.read(cx).value().to_string();
-                    this.pages
-                        .search
-                        .update(cx, |page, cx| page.search(text, window, cx));
-                    this.navigate(Page::Search, cx);
-                }
-            }),
             cx.subscribe_in(
                 &model,
                 window,
@@ -122,9 +109,8 @@ impl MainWindow {
             page: Page::AnimeList(Some(ListStatus::Watching)),
             back: Vec::new(),
             forward: Vec::new(),
-            search,
-            search_service,
             pages,
+            palette: None,
             inspector,
             split: cx.new(|_| ResizableState::default()),
             _subscriptions: subscriptions,
@@ -269,8 +255,73 @@ impl MainWindow {
         });
     }
 
-    fn focus_search(&mut self, _: &FocusSearch, window: &mut Window, cx: &mut Context<Self>) {
-        self.search.update(cx, |input, cx| input.focus(window, cx));
+    fn open_palette(&mut self, _: &OpenPalette, window: &mut Window, cx: &mut Context<Self>) {
+        let palette = cx.new(|cx| Palette::new(self.model.clone(), window, cx));
+        self.palette = Some(cx.subscribe_in(
+            &palette,
+            window,
+            |this, _, command: &palette::Command, window, cx| {
+                window.close_dialog(cx);
+                this.run_command(command.clone(), window, cx);
+            },
+        ));
+        let view = palette.clone();
+        window.open_dialog(cx, move |dialog, _, _| {
+            dialog.w(px(560.)).p_2().child(view.clone())
+        });
+        let input = palette.read(cx).input();
+        input.update(cx, |input, cx| input.focus(window, cx));
+    }
+
+    /// Runs what was picked in the command palette.
+    fn run_command(
+        &mut self,
+        command: palette::Command,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use palette::Command as C;
+        match command {
+            C::OpenAnime(id) => {
+                // To the list the anime is in, so it is shown among its kind.
+                let status = self
+                    .model
+                    .read(cx)
+                    .state()
+                    .entries
+                    .get(&id)
+                    .filter(|e| is_in_list(Some(e)))
+                    .map(|e| e.status);
+                self.navigate(Page::AnimeList(status), cx);
+                self.model.update(cx, |model, cx| model.open_anime(id, cx));
+            }
+            C::PlayNext(id) => self
+                .model
+                .update(cx, |model, cx| model.play(id, PlayChoice::Next, cx)),
+            C::Increment(id) => self
+                .model
+                .update(cx, |model, cx| model.step_episode(id, 1, cx)),
+            C::OpenFolder(id) => self
+                .model
+                .update(cx, |model, cx| model.open_anime_folder(id, cx)),
+            C::Search(text) => {
+                self.pages
+                    .search
+                    .update(cx, |page, cx| page.search(text, window, cx));
+                self.navigate(Page::Search, cx);
+            }
+            C::Synchronize => self.synchronize(&Synchronize, window, cx),
+            C::PlayRandom => self.play_random(&PlayRandom, window, cx),
+            C::ToggleInspector => self.toggle_inspector(&ToggleInspector, window, cx),
+            C::Undo => self.model.update(cx, |model, cx| model.undo(cx)),
+            C::Shortcuts => shortcuts::open(window, cx),
+            C::Settings => pages::settings::open(&self.model, window, cx),
+            C::ScanLibrary => self.model.update(cx, |model, cx| model.scan_library(cx)),
+            C::AddFolder => self.add_library_folder(window, cx),
+            C::ExportMarkdown => self.export_markdown(window, cx),
+            C::ExportMalXml => self.export_mal_xml(window, cx),
+            C::About => self.about(&About, window, cx),
+        }
     }
 
     fn undo(&mut self, _: &Undo, window: &mut Window, cx: &mut Context<Self>) {
@@ -458,6 +509,38 @@ impl MainWindow {
         }))
     }
 
+    /// Looks like the search box it replaced, so it is found where search
+    /// always was, but opens the palette (decision I45).
+    fn render_palette_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let service = self.model.read(cx).state().catalog_service().name();
+        let theme = cx.theme();
+        h_flex()
+            .id("palette-button")
+            .gap_2()
+            .px_2()
+            .h(px(26.))
+            .rounded_md()
+            .border_1()
+            .border_color(theme.input)
+            .bg(theme.background)
+            .text_sm()
+            .text_color(theme.muted_foreground)
+            .cursor_pointer()
+            .hover(|b| b.bg(theme.secondary_hover))
+            .child(Icon::new(IconName::Search).small())
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .child(format!("Search {service}")),
+            )
+            .child(div().text_xs().child("Ctrl K"))
+            .on_click(
+                cx.listener(|this, _, window, cx| this.open_palette(&OpenPalette, window, cx)),
+            )
+    }
+
     fn render_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let state = self.model.read(cx).state();
         let counts: Vec<usize> = ListStatus::SHOWN
@@ -586,13 +669,7 @@ impl MainWindow {
                     .child(img(style::logo()).size(px(20.)))
                     .child(div().font_bold().child("Shiori")),
             )
-            .child(
-                div().pb_2().child(
-                    Input::new(&self.search)
-                        .small()
-                        .prefix(Icon::new(IconName::Search).small()),
-                ),
-            )
+            .child(div().pb_2().child(self.render_palette_button(cx)))
             .child(item(
                 "home",
                 Icon::new(AppIcon::House),
@@ -757,15 +834,6 @@ impl MainWindow {
 
 impl Render for MainWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // Search goes to the list's service, which changes with the list.
-        let catalog = self.model.read(cx).state().catalog_service();
-        if catalog != self.search_service {
-            self.search_service = catalog;
-            let placeholder = format!("Search {}", catalog.name());
-            self.search.update(cx, |input, cx| {
-                input.set_placeholder(placeholder, window, cx)
-            });
-        }
         let beside = self.inspector_beside(window, cx);
         // A full page of an anime only makes sense while it cannot be shown
         // beside the list; once it can, go back to where the user was.
@@ -829,7 +897,7 @@ impl Render for MainWindow {
             .on_action(cx.listener(Self::undo))
             .on_action(|_: &ShowShortcuts, window, cx| shortcuts::open(window, cx))
             .on_action(cx.listener(Self::toggle_inspector))
-            .on_action(cx.listener(Self::focus_search))
+            .on_action(cx.listener(Self::open_palette))
             .on_action(cx.listener(Self::play_next))
             .on_action(cx.listener(Self::play_random))
             .child(

@@ -9,6 +9,7 @@ pub mod home;
 pub mod import;
 pub mod list_view;
 pub mod mal_xml;
+pub mod palette;
 pub mod posters;
 pub mod refresh;
 pub mod service;

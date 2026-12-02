@@ -16,6 +16,7 @@ mod now_playing;
 mod numbering;
 mod numbering_editor;
 mod pages;
+mod palette;
 mod poster;
 mod shortcuts;
 mod style;
@@ -52,7 +53,7 @@ gpui::actions!(
         About,
         Quit,
         ToggleInspector,
-        FocusSearch,
+        OpenPalette,
         PlayNext,
         PlayRandom,
         ShowShortcuts,
@@ -83,7 +84,9 @@ pub fn run(startup: Startup, instance: Option<UnboundedReceiver<Request>>) -> Re
             KeyBinding::new("alt-right", GoForward, None),
             KeyBinding::new("ctrl-q", Quit, None),
             KeyBinding::new("f1", About, None),
-            KeyBinding::new("ctrl-k", FocusSearch, None),
+            KeyBinding::new("ctrl-k", OpenPalette, None),
+            KeyBinding::new("up", palette::SelectPrevious, Some(palette::CONTEXT)),
+            KeyBinding::new("down", palette::SelectNext, Some(palette::CONTEXT)),
             KeyBinding::new("ctrl-i", ToggleInspector, None),
             KeyBinding::new("ctrl-n", PlayNext, None),
             KeyBinding::new("ctrl-r", PlayRandom, None),
