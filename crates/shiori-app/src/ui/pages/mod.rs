@@ -7,6 +7,7 @@ mod library_groups;
 mod list;
 mod search;
 pub mod settings;
+mod stats;
 
 use gpui::{AnyElement, AppContext as _, Context, Entity, IntoElement, Window, div};
 use shiori_core::{AnimeId, ListStatus};
@@ -20,6 +21,7 @@ pub use home::HomePage;
 pub use library::LibraryPage;
 pub use list::ListPage;
 pub use search::SearchPage;
+pub use stats::StatsPage;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
@@ -28,6 +30,7 @@ pub enum Page {
     /// `None` shows every status.
     AnimeList(Option<ListStatus>),
     History,
+    Statistics,
     Library,
     /// One anime filling the page, when the inspector does not fit beside
     /// the list or is hidden.
@@ -40,6 +43,7 @@ pub struct Pages {
     pub history: Entity<HistoryPage>,
     pub library: Entity<LibraryPage>,
     pub search: Entity<SearchPage>,
+    pub stats: Entity<StatsPage>,
 }
 
 impl Pages {
@@ -50,6 +54,7 @@ impl Pages {
             history: cx.new(|cx| HistoryPage::new(model.clone(), window, cx)),
             library: cx.new(|cx| LibraryPage::new(model.clone(), window, cx)),
             search: cx.new(|cx| SearchPage::new(model.clone(), window, cx)),
+            stats: cx.new(|cx| StatsPage::new(model.clone(), window, cx)),
         }
     }
 
@@ -59,6 +64,7 @@ impl Pages {
             Page::Search => self.search.clone().into_any_element(),
             Page::Home => self.home.clone().into_any_element(),
             Page::History => self.history.clone().into_any_element(),
+            Page::Statistics => self.stats.clone().into_any_element(),
             Page::Library => self.library.clone().into_any_element(),
             // The main window draws the inspector for this page itself.
             Page::Anime(_) => div().into_any_element(),

@@ -18,6 +18,7 @@ pub mod service;
 pub mod single_instance;
 pub mod startup;
 pub mod state;
+pub mod stats;
 pub mod sync;
 pub mod tracking;
 pub mod undo;

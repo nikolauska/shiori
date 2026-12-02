@@ -177,6 +177,7 @@ impl MainWindow {
             Some(Page::AnimeList(Some(status))) => pages::status_label(*status).into(),
             Some(Page::AnimeList(None)) => "List".into(),
             Some(Page::History) => "History".into(),
+            Some(Page::Statistics) => "Statistics".into(),
             Some(Page::Library) => "Library".into(),
             Some(Page::Anime(_)) | None => "Back".into(),
         }
@@ -683,6 +684,14 @@ impl MainWindow {
                 Icon::new(AppIcon::Clock),
                 "History".into(),
                 Page::History,
+                None,
+                cx,
+            ))
+            .child(item(
+                "statistics",
+                Icon::new(AppIcon::ChartColumn),
+                "Statistics".into(),
+                Page::Statistics,
                 None,
                 cx,
             ))

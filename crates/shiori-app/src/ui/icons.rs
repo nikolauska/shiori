@@ -1,6 +1,6 @@
 //! Icons beyond gpui-component's default set, and the asset source that
 //! serves them. The SVGs are Lucide icons copied into `assets/icons`
-//! (ISC licence beside them), so the binary carries only the dozen it uses
+//! (ISC licence beside them), so the binary carries only the couple dozen it uses
 //! instead of the whole catalog.
 
 use std::borrow::Cow;
@@ -34,10 +34,11 @@ pub enum AppIcon {
     Monitor,
     ArchiveRestore,
     Link2,
+    ChartColumn,
 }
 
 impl AppIcon {
-    const FILES: [(&'static str, &'static [u8]); 24] = [
+    const FILES: [(&'static str, &'static [u8]); 25] = [
         (
             "app-icons/house.svg",
             include_bytes!("../../../../assets/icons/house.svg"),
@@ -133,6 +134,10 @@ impl AppIcon {
         (
             "app-icons/link-2.svg",
             include_bytes!("../../../../assets/icons/link-2.svg"),
+        ),
+        (
+            "app-icons/chart-column.svg",
+            include_bytes!("../../../../assets/icons/chart-column.svg"),
         ),
     ];
 }
