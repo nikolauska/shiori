@@ -30,14 +30,17 @@ pub type Handler = dyn Fn(&mut Window, &mut App);
 
 /// Changes one entry. A missing entry starts as a new one.
 fn edit(model: &Entity<Model>, id: AnimeId, cx: &mut App, change: impl Fn(&mut ListEntry)) {
-    edit_all(model, &[id], cx, |entry, _| change(entry));
+    edit_all(model, &[id], "", cx, |entry, _| change(entry));
 }
 
 /// Changes several entries the same way. The anime is passed along for
-/// edits that depend on it, such as "set to date started airing".
-fn edit_all(
+/// edits that depend on it, such as "set to date started airing". `label`
+/// names the Undo step when there is more than one anime; a single anime
+/// gets the description of what changed instead.
+pub(super) fn edit_all(
     model: &Entity<Model>,
     ids: &[AnimeId],
+    label: &str,
     cx: &mut App,
     change: impl Fn(&mut ListEntry, Option<&Anime>),
 ) {
@@ -46,7 +49,7 @@ fn edit_all(
         // keeps the description of what changed.
         let grouped = ids.len() > 1;
         if grouped {
-            model.begin_undo_group(format!("Changed {} anime", ids.len()));
+            model.begin_undo_group(label);
         }
         for &id in ids {
             let state = model.state();
@@ -190,10 +193,16 @@ pub fn context_menu(
             for status in ListStatus::SHOWN {
                 let m = m.clone();
                 let ids = not_in_list.clone();
-                sub = sub
-                    .item(PopupMenuItem::new(format::status_label(status)).on_click(
-                        move |_, _, cx| edit_all(&m, &ids, cx, |e, _| e.status = status),
-                    ));
+                sub = sub.item(PopupMenuItem::new(format::status_label(status)).on_click(
+                    move |_, _, cx| {
+                        let label = format!(
+                            "Added {} anime to {}",
+                            ids.len(),
+                            format::status_label(status)
+                        );
+                        edit_all(&m, &ids, &label, cx, |e, _| e.status = status)
+                    },
+                ));
             }
             sub
         });
@@ -228,7 +237,8 @@ pub fn context_menu(
                                 PopupMenuItem::new(rating.label.clone())
                                     .checked(Some(value) == current_score)
                                     .on_click(move |_, _, cx| {
-                                        edit_all(&m, &ids, cx, |e, _| e.score = value)
+                                        let label = format!("Scored {} anime", ids.len());
+                                        edit_all(&m, &ids, &label, cx, |e, _| e.score = value)
                                     }),
                             );
                         }
@@ -248,7 +258,12 @@ pub fn context_menu(
                                 PopupMenuItem::new(format::status_label(status))
                                     .checked(Some(status as u8) == current_status)
                                     .on_click(move |_, _, cx| {
-                                        edit_all(&m, &ids, cx, |e, _| e.status = status)
+                                        let label = format!(
+                                            "Moved {} anime to {}",
+                                            ids.len(),
+                                            format::status_label(status)
+                                        );
+                                        edit_all(&m, &ids, &label, cx, |e, _| e.status = status)
                                     }),
                             );
                         }
@@ -417,7 +432,8 @@ fn date_menu(
             let model = model.clone();
             let ids = ids.clone();
             move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut App| {
-                edit_all(&model, &ids, cx, |e, anime| {
+                let label = format!("Changed the dates of {} anime", ids.len());
+                edit_all(&model, &ids, &label, cx, |e, anime| {
                     let date = pick(e, anime);
                     if completed {
                         e.date_completed = date;
@@ -528,7 +544,7 @@ fn ask_notes(model: &Entity<Model>, id: AnimeId, notes: String, window: &mut Win
 
 /// Asks before removing anime from the list. Their posters show which
 /// ones, since a row of covers is recognized faster than a list of titles.
-fn confirm_remove(
+pub(super) fn confirm_remove(
     model: &Entity<Model>,
     ids: Vec<AnimeId>,
     titles: &str,

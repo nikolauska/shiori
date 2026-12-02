@@ -33,6 +33,7 @@ use shiori_app::service::anime_page_url;
 use shiori_app::list_view::{airing_label, new_episodes};
 use shiori_app::state::AppEvent;
 
+use super::actions;
 use super::icons;
 use super::library::PlayChoice;
 use super::model::Model;
@@ -97,6 +98,9 @@ pub struct Inspector {
     // List tab
     watched: Entity<InputState>,
     score: Entity<ScoreSelect>,
+    /// The score menu of the bulk editor. It shows no choice of its own,
+    /// since the selected anime may all have different scores.
+    bulk_score: Entity<ScoreSelect>,
     started: Entity<InputState>,
     completed: Entity<InputState>,
     rewatched: Entity<InputState>,
@@ -144,6 +148,7 @@ impl Inspector {
                 )
             })
             .collect();
+        let bulk_score = cx.new(|cx| SelectState::new(ratings.clone(), None, window, cx));
         let score = cx.new(|cx| SelectState::new(ratings, None, window, cx));
         let watched = text("0", window, cx);
         let started = text("YYYY-MM-DD", window, cx);
@@ -171,6 +176,21 @@ impl Inspector {
                     if let SelectEvent::Confirm(Some(score)) = event {
                         let score = *score;
                         this.save(window, cx, |e| e.score = score);
+                    }
+                },
+            ),
+            cx.subscribe_in(
+                &bulk_score,
+                window,
+                |this, select, event: &SelectEvent<_>, window, cx| {
+                    if let SelectEvent::Confirm(Some(score)) = event {
+                        let score = *score;
+                        let ids = this.bulk_in_list(cx);
+                        let label = format!("Scored {} anime", ids.len());
+                        actions::edit_all(&this.model, &ids, &label, cx, |e, _| e.score = score);
+                        // Back to "keep each one's": the menu is an action,
+                        // not a value the selection shares.
+                        select.update(cx, |select, cx| select.set_selected_index(None, window, cx));
                     }
                 },
             ),
@@ -216,6 +236,7 @@ impl Inspector {
             tab: 0,
             watched,
             score,
+            bulk_score,
             started,
             completed,
             rewatched,
@@ -611,6 +632,186 @@ impl Inspector {
                     .child(label),
             )
             .child(div().flex_1().min_w_0().child(control))
+    }
+
+    /// The selected anime the bulk editor works on: only those whose data
+    /// is known, since an edit needs the anime stored.
+    fn bulk_ids(&self, cx: &App) -> Vec<AnimeId> {
+        let model = self.model.read(cx);
+        model
+            .selection
+            .iter()
+            .copied()
+            .filter(|id| model.state().anime.contains_key(id))
+            .collect()
+    }
+
+    /// The selected anime that are in the list. Score, rewatching and
+    /// removal only make sense for these; a status also adds the rest.
+    fn bulk_in_list(&self, cx: &App) -> Vec<AnimeId> {
+        let state = self.model.read(cx).state();
+        self.bulk_ids(cx)
+            .into_iter()
+            .filter(|id| is_in_list(state.entries.get(id)))
+            .collect()
+    }
+
+    /// Several anime selected: what can be changed for all of them at once.
+    /// Episodes, dates and notes differ per anime, so they stay with the
+    /// single view.
+    fn render_bulk(&self, cx: &mut Context<Self>) -> AnyElement {
+        let ids = self.bulk_ids(cx);
+        let in_list = self.bulk_in_list(cx);
+        let state = self.model.read(cx).state();
+        let statuses: Vec<ListStatus> = in_list
+            .iter()
+            .filter_map(|id| state.entries.get(id).map(|e| e.status))
+            .collect();
+        // A status is shown as chosen only when every anime has it.
+        let common = (in_list.len() == ids.len())
+            .then(|| statuses.first().copied())
+            .flatten()
+            .filter(|first| statuses.iter().all(|s| s == first));
+        let summary = if in_list.is_empty() {
+            "None of them in your list".to_owned()
+        } else if let Some(status) = common {
+            format!("All {}", format::status_label(status))
+        } else if in_list.len() < ids.len() {
+            format!("{} of {} in your list", in_list.len(), ids.len())
+        } else {
+            "Different statuses".to_owned()
+        };
+        let rewatching: Vec<AnimeId> = in_list
+            .iter()
+            .copied()
+            .filter(|id| state.entries.get(id).is_some_and(|e| e.rewatching))
+            .collect();
+        // The confirmation names a lone anime; it must be the one removed.
+        let titles = in_list
+            .first()
+            .map(|&id| state.title(id))
+            .unwrap_or_default();
+        let muted = cx.theme().muted_foreground;
+        let count = ids.len();
+
+        // A small fan of covers says "several" before any text is read.
+        let fan = div()
+            .relative()
+            .w(px(84.))
+            .h(px(120.))
+            .flex_none()
+            .children(ids.iter().take(3).enumerate().rev().map(|(ix, &id)| {
+                let step = px(10. * ix as f32);
+                div()
+                    .absolute()
+                    .left(step)
+                    .top(px(20.) - step)
+                    .w(px(64.))
+                    .h(px(92.))
+                    .rounded_md()
+                    .overflow_hidden()
+                    .border_1()
+                    .border_color(cx.theme().background)
+                    .child(poster::view(&self.model, id, cx))
+            }));
+        let header = h_flex()
+            .gap_3()
+            .p_4()
+            .items_center()
+            .border_b_1()
+            .border_color(cx.theme().border)
+            .child(fan)
+            .child(
+                v_flex()
+                    .min_w_0()
+                    .gap_1()
+                    .child(div().font_semibold().child(format!("{count} selected")))
+                    .child(div().text_xs().text_color(muted).child(summary)),
+            );
+
+        let status = {
+            let model = self.model.clone();
+            let ids = ids.clone();
+            ButtonGroup::new("bulk-status")
+                .outline()
+                .small()
+                .children(ListStatus::SHOWN.iter().map(|&status| {
+                    let chosen = common == Some(status);
+                    Button::new(format::status_label(status))
+                        .icon(Icon::new(icons::status_icon(status)))
+                        .when(chosen, |b| b.label(format::status_label(status)))
+                        .when(!chosen, |b| b.tooltip(format::status_label(status)))
+                        .selected(chosen)
+                }))
+                .on_click(move |clicked: &Vec<usize>, _, cx| {
+                    if let Some(&status) = clicked.first().and_then(|&ix| ListStatus::SHOWN.get(ix))
+                    {
+                        let label = format!(
+                            "Moved {} anime to {}",
+                            ids.len(),
+                            format::status_label(status)
+                        );
+                        actions::edit_all(&model, &ids, &label, cx, |e, _| e.status = status);
+                    }
+                })
+        };
+        let in_list_count = in_list.len();
+        let stop_rewatching = (!rewatching.is_empty()).then(|| {
+            let model = self.model.clone();
+            Button::new("bulk-stop-rewatching")
+                .small()
+                .outline()
+                .label(format!("Stop rewatching {}", rewatching.len()))
+                .on_click(move |_, _, cx| {
+                    let label = format!("Stopped rewatching {} anime", rewatching.len());
+                    actions::edit_all(&model, &rewatching, &label, cx, |e, _| e.rewatching = false);
+                })
+        });
+        let remove = (!in_list.is_empty()).then(|| {
+            let model = self.model.clone();
+            let in_list = in_list.clone();
+            Button::new("bulk-remove")
+                .small()
+                .danger()
+                .label(format!("Remove {in_list_count} from list"))
+                .on_click(move |_, window, cx| {
+                    actions::confirm_remove(&model, in_list.clone(), &titles, window, cx)
+                })
+        });
+        v_flex()
+            .id("inspector")
+            .size_full()
+            .overflow_y_scroll()
+            .child(header)
+            .child(
+                v_flex()
+                    .py_2()
+                    .child(div().px_4().py_1().child(status))
+                    .when(in_list_count > 0, |list| {
+                        list.child(Self::row(
+                            "Score",
+                            div().w_40().child(
+                                Select::new(&self.bulk_score)
+                                    .small()
+                                    .placeholder("Keep each one's"),
+                            ),
+                            cx,
+                        ))
+                    })
+                    .when_some(stop_rewatching, |list, button| {
+                        list.child(Self::row("Rewatching", button, cx))
+                    })
+                    .child(div().px_4().pt_2().text_xs().text_color(muted).child(
+                        if in_list_count < count {
+                            "Choosing a status adds the ones not in your list. \
+                                 Score and removal apply to those in it."
+                        } else {
+                            "Changes apply to all of them and undo as one."
+                        },
+                    ))
+                    .children(remove.map(|button| h_flex().px_4().pt_3().child(button))),
+            )
+            .into_any_element()
     }
 
     /// The five statuses as icon buttons, so every choice is in sight. The
@@ -1193,6 +1394,9 @@ pub fn badge(state: &shiori_app::state::AppState, id: AnimeId, cx: &App) -> Opti
 
 impl Render for Inspector {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.bulk_ids(cx).len() > 1 {
+            return self.render_bulk(cx);
+        }
         let Some(id) = self
             .id
             .filter(|id| self.model.read(cx).state().anime.contains_key(id))

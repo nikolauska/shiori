@@ -68,6 +68,9 @@ pub struct Model {
     session_save: Option<Task<()>>,
     /// The anime shown in the inspector.
     pub selected: Option<AnimeId>,
+    /// Everything selected in the list, in list order, `selected` first.
+    /// More than one turns the inspector into the bulk editor.
+    pub selection: Vec<AnimeId>,
     pub tracker: Tracker,
     pub library: Library,
     /// AniList relations fetched in this run, for episode numbering. Kept in
@@ -147,6 +150,7 @@ impl Model {
             confirm_hook: None,
             update: None,
             update_noticed: false,
+            selection: Vec::new(),
             undo: UndoLog::default(),
         })
     }
@@ -701,14 +705,15 @@ impl Model {
 
     /// The anime the inspector shows.
     pub fn select(&mut self, id: AnimeId, cx: &mut Context<Self>) {
-        if self.selected != Some(id) {
-            self.selected = Some(id);
-            cx.notify();
-        }
+        self.select_many(vec![id], cx);
     }
 
-    pub fn deselect(&mut self, cx: &mut Context<Self>) {
-        if self.selected.take().is_some() {
+    /// Several anime selected in a list; the first is the one shown.
+    pub fn select_many(&mut self, ids: Vec<AnimeId>, cx: &mut Context<Self>) {
+        let first = ids.first().copied();
+        if self.selected != first || self.selection != ids {
+            self.selected = first;
+            self.selection = ids;
             cx.notify();
         }
     }

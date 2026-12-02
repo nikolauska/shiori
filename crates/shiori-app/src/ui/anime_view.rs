@@ -58,13 +58,12 @@ impl AnimeDelegate {
         sort_rows(self.model.read(cx).state(), &mut self.rows, self.sort);
     }
 
-    /// Hands the first selected anime to the inspector.
+    /// Hands the selection to the inspector: the first anime alone, or the
+    /// bulk editor for several.
     fn show_selected(&self, cx: &mut App) {
-        let first = self.selection.in_order(&self.rows).first().copied();
-        self.model.update(cx, |model, cx| match first {
-            Some(id) => model.select(id, cx),
-            None => model.deselect(cx),
-        });
+        let ids = self.selection.in_order(&self.rows);
+        self.model
+            .update(cx, |model, cx| model.select_many(ids, cx));
     }
 
     fn remember_sort(&self, cx: &mut App) {

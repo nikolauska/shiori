@@ -112,6 +112,7 @@ impl Model {
     /// Everything that was about anime in the list just closed or replaced.
     fn list_replaced(&mut self, cx: &mut Context<Self>) {
         self.selected = None;
+        self.selection.clear();
         self.tracker.suggestion = None;
         if let Some(media) = self.tracker.media.clone() {
             self.media_found(Some(media), cx);
