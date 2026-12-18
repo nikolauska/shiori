@@ -248,6 +248,7 @@ shortcut-shortcuts = Pikanäppäimet
 
 ## Command palette
 
+palette-find = Etsi animea
 palette-group-list = Listallasi
 palette-group-anime = Ensimmäiselle osumalle
 palette-group-actions = Toiminnot

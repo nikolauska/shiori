@@ -244,6 +244,7 @@ shortcut-shortcuts = Keyboard shortcuts
 
 ## Command palette
 
+palette-find = Find anime
 palette-group-list = In your list
 palette-group-anime = For the first match
 palette-group-actions = Actions

@@ -511,7 +511,6 @@ impl MainWindow {
     /// Looks like the search box it replaced, so it is found where search
     /// always was, but opens the palette (decision I45).
     fn render_palette_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let service = self.model.read(cx).state().catalog_service().name();
         let theme = cx.theme();
         h_flex()
             .id("palette-button")
@@ -532,7 +531,7 @@ impl MainWindow {
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .child(t!("link-search", service = service)),
+                    .child(t!("palette-find")),
             )
             .child(div().text_xs().child("Ctrl K"))
             .on_click(

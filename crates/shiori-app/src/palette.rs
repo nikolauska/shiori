@@ -11,7 +11,7 @@ use shiori_core::{AnimeId, ListStatus};
 use crate::list_view::matches_filter;
 use crate::state::AppState;
 
-/// The anime in the list whose titles contain `query`, best first: titles
+/// The anime in the list whose titles contain `query`, best first: exact titles, those
 /// that start with it, then what is being watched, then by title. Nothing
 /// for an empty query, which would only list the whole list.
 pub fn list_matches(state: &AppState, query: &str, limit: usize) -> Vec<AnimeId> {
@@ -19,15 +19,16 @@ pub fn list_matches(state: &AppState, query: &str, limit: usize) -> Vec<AnimeId>
     if query.is_empty() {
         return Vec::new();
     }
-    let mut found: Vec<(bool, bool, String, AnimeId)> = state
+    let mut found: Vec<_> = state
         .entries
         .values()
         .filter(|entry| is_in_list(Some(entry)))
         .filter_map(|entry| {
             let anime = state.anime.get(&entry.anime_id)?;
-            matches_filter(anime, &query).then(|| {
-                let title = state.title(entry.anime_id).to_lowercase();
+            let title = state.title(entry.anime_id).to_lowercase();
+            (title.contains(&query) || matches_filter(anime, &query)).then(|| {
                 (
+                    title != query,
                     !title.starts_with(&query),
                     entry.status != ListStatus::Watching,
                     title,
@@ -72,6 +73,11 @@ mod tests {
 
     #[test]
     fn titles_starting_with_the_text_and_watching_come_first() {
+        let exact = state(&[
+            (1, "Blue Box 2", ListStatus::Watching),
+            (2, "Blue Box", ListStatus::Completed),
+        ]);
+        assert_eq!(ids(list_matches(&exact, "blue box", 1)), [2]);
         let state = state(&[
             (1, "Kusuriya no Hitorigoto", ListStatus::Completed),
             (2, "The Apothecary Diaries", ListStatus::Completed),
