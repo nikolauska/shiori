@@ -1177,17 +1177,16 @@ impl Inspector {
                     .child(div().flex_1())
                     .children(saved),
             )
-            .when(!self.edit_open, |body| {
-                body.child(Self::row(
-                    t!("inspector-episodes"),
-                    div().text_sm().child(format!(
-                        "{} / {}",
-                        entry.watched_episodes,
-                        total.map_or("?".to_owned(), |n| n.to_string())
-                    )),
-                    cx,
-                ))
-            })
+            // Keep the playback and status buttons fixed when the editor opens.
+            .child(Self::row(
+                t!("inspector-episodes"),
+                div().text_sm().child(format!(
+                    "{} / {}",
+                    entry.watched_episodes,
+                    total.map_or("?".to_owned(), |n| n.to_string())
+                )),
+                cx,
+            ))
             .when(
                 entry.status == ListStatus::Watching && next <= self.episode_limit(cx),
                 |body| {
