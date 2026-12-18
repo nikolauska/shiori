@@ -222,6 +222,15 @@ impl AppState {
     /// Imports and uploads use `save_entry`, because copying a list is not
     /// watching it and would bury real history under hundreds of rows.
     pub fn edit_entry(&mut self, entry: ListEntry, now: Timestamp) -> Result<Vec<AppEvent>> {
+        self.edit_entry_from(entry, now, None)
+    }
+
+    pub fn edit_entry_from(
+        &mut self,
+        entry: ListEntry,
+        now: Timestamp,
+        player: Option<&str>,
+    ) -> Result<Vec<AppEvent>> {
         let id = entry.anime_id;
         let episode = entry.watched_episodes;
         // An entry waiting to be deleted is gone as far as the user knows,
@@ -233,8 +242,12 @@ impl AppState {
             .map_or(0, |e| e.watched_episodes);
         let mut events = self.save_entry(entry, now)?;
         if episode > before {
-            let history_id = self.db.add_history(id, episode, now)?;
+            let history_id = self
+                .db
+                .add_progress(id, episode, now, Some(before), player)?;
             self.history.push(HistoryItem {
+                previous: Some(before),
+                player: player.map(str::to_owned),
                 id: history_id,
                 anime_id: id,
                 episode,
@@ -569,6 +582,8 @@ mod tests {
                 .add_history(AnimeId(1), episode, Timestamp::UNIX_EPOCH)
                 .unwrap();
             state.history.push(HistoryItem {
+                previous: None,
+                player: None,
                 id,
                 anime_id: AnimeId(1),
                 episode,

@@ -220,6 +220,8 @@ mod tests {
         let mut state = state();
         for (episode, date) in [(1, "2026-10-03"), (2, "2026-10-20"), (3, "2026-12-01")] {
             state.history.push(HistoryItem {
+                previous: None,
+                player: None,
                 id: episode,
                 anime_id: AnimeId(2),
                 episode: episode as u32,

@@ -22,6 +22,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("sql/003_numbering.sql"),
     include_str!("sql/004_mal_id.sql"),
     include_str!("sql/005_file_matches.sql"),
+    include_str!("sql/006_history_details.sql"),
 ];
 
 /// Everything loaded at start.
@@ -525,9 +526,20 @@ impl Database {
 
     /// Returns the id of the new item.
     pub fn add_history(&self, anime_id: AnimeId, episode: u32, time: Timestamp) -> Result<i64> {
+        self.add_progress(anime_id, episode, time, None, None)
+    }
+
+    pub fn add_progress(
+        &self,
+        anime_id: AnimeId,
+        episode: u32,
+        time: Timestamp,
+        previous: Option<u32>,
+        player: Option<&str>,
+    ) -> Result<i64> {
         self.conn.execute(
-            "INSERT INTO history (anime_id, episode, time) VALUES (?1, ?2, ?3)",
-            params![anime_id.0, episode, time.as_second()],
+            "INSERT INTO history (anime_id, episode, time, previous, player) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![anime_id.0, episode, time.as_second(),previous,player],
         )?;
         Ok(self.conn.last_insert_rowid())
     }
@@ -544,11 +556,13 @@ impl Database {
     }
 
     fn load_history(&self) -> Result<Vec<HistoryItem>> {
-        let mut stmt = self
-            .conn
-            .prepare("SELECT id, anime_id, episode, time FROM history ORDER BY id")?;
+        let mut stmt = self.conn.prepare(
+            "SELECT id, anime_id, episode, time, previous, player FROM history ORDER BY id",
+        )?;
         let rows = stmt.query_map([], |row| {
             Ok(HistoryItem {
+                previous: row.get(4)?,
+                player: row.get(5)?,
                 id: row.get(0)?,
                 anime_id: AnimeId(row.get(1)?),
                 episode: row.get(2)?,

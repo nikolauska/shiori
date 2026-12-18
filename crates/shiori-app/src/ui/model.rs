@@ -89,7 +89,7 @@ pub struct Model {
     /// the tray; the window then shows it when it opens again.
     pub update_noticed: bool,
     /// Edits made in the app, newest last, for Undo.
-    undo: UndoLog,
+    pub(super) undo: UndoLog,
 }
 
 impl EventEmitter<AppEvent> for Model {}
@@ -313,6 +313,15 @@ impl Model {
     // ---- Edits ------------------------------------------------------------
 
     pub fn save_entry(&mut self, entry: ListEntry, cx: &mut Context<Self>) {
+        self.save_entry_from(entry, None, cx);
+    }
+
+    pub(super) fn save_entry_from(
+        &mut self,
+        entry: ListEntry,
+        player: Option<&str>,
+        cx: &mut Context<Self>,
+    ) {
         let id = entry.anime_id;
         let finished = entry.status == ListStatus::Completed
             && self.state().entries.get(&id).map(|e| e.status) != Some(ListStatus::Completed);
@@ -320,7 +329,7 @@ impl Model {
         // so every one can be undone.
         let result = self
             .undo
-            .edit(&mut self.startup.state, entry, Timestamp::now());
+            .edit_from(&mut self.startup.state, entry, Timestamp::now(), player);
         self.apply_undoable(result, cx);
         self.queue_settled(cx);
         // Finishing a show is when its sequel is worth offering; loaded in
@@ -376,6 +385,14 @@ impl Model {
         if let Some(label) = self.undo.finish() {
             self.set_undoable(label, cx);
         }
+    }
+
+    pub fn redo_history(&mut self, cx: &mut Context<Self>) {
+        let result = self
+            .undo
+            .redo_history(&mut self.startup.state, Timestamp::now());
+        self.apply_undoable(result, cx);
+        self.queue_settled(cx);
     }
 
     /// Takes back the newest edit made in the app.

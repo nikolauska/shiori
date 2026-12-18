@@ -876,3 +876,6 @@ list-mark = Mark episode { $episode } watched
 list-edit = Edit list entry
 link-file-only = Match this file only
 link-forget-file = Forget file match
+history-manual = Manual
+history-player = Tracked via { $player }
+history-redo = Redo

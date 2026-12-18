@@ -30,6 +30,7 @@ struct Change {
     /// The history row the edit wrote. Left behind, it would count an
     /// episode the user takes back as watched.
     history_id: Option<i64>,
+    after: Option<ListEntry>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -40,12 +41,55 @@ struct Step {
 
 #[derive(Debug, Default)]
 pub struct UndoLog {
+    redo: Option<Redo>,
     steps: Vec<Step>,
     /// A group being collected: edits made until `finish` undo together.
     open: Option<Step>,
 }
 
+#[derive(Debug)]
+struct Redo {
+    label: String,
+    restored: Option<ListEntry>,
+    entry: ListEntry,
+    player: Option<String>,
+}
+
 impl UndoLog {
+    // A row must never undo a different edit, a group or a newer synced entry.
+    pub fn history_undo(&self, state: &AppState) -> Option<i64> {
+        let [change] = self.steps.last()?.changes.as_slice() else {
+            return None;
+        };
+        let id = change.history_id?;
+        let item = state.history.last()?;
+        (self.open.is_none()
+            && item.id == id
+            && item.anime_id == change.anime_id
+            && state.entries.get(&change.anime_id) == change.after.as_ref())
+        .then_some(id)
+    }
+
+    pub fn redo_label(&self, state: &AppState) -> Option<&str> {
+        let redo = self.redo.as_ref()?;
+        (self.open.is_none()
+            && state.anime.contains_key(&redo.entry.anime_id)
+            && in_list(state, redo.entry.anime_id) == redo.restored)
+            .then_some(redo.label.as_str())
+    }
+
+    pub fn redo_history(
+        &mut self,
+        state: &mut AppState,
+        now: Timestamp,
+    ) -> Result<(Vec<AppEvent>, Option<String>)> {
+        if self.redo_label(state).is_none() {
+            return Ok((Vec::new(), None));
+        }
+        let redo = self.redo.take().unwrap();
+        self.edit_from(state, redo.entry, now, redo.player.as_deref())
+    }
+
     /// Makes the edits from now until `finish` one step, so that a change
     /// to several anime at once is also taken back at once.
     pub fn begin(&mut self, label: impl Into<String>) {
@@ -72,6 +116,7 @@ impl UndoLog {
     /// Forgets everything, for when the list itself was swapped out and the
     /// old entries no longer belong to it.
     pub fn clear(&mut self) {
+        self.redo = None;
         self.steps.clear();
         self.open = None;
     }
@@ -85,11 +130,21 @@ impl UndoLog {
         entry: ListEntry,
         now: Timestamp,
     ) -> Result<(Vec<AppEvent>, Option<String>)> {
+        self.edit_from(state, entry, now, None)
+    }
+
+    pub fn edit_from(
+        &mut self,
+        state: &mut AppState,
+        entry: ListEntry,
+        now: Timestamp,
+        player: Option<&str>,
+    ) -> Result<(Vec<AppEvent>, Option<String>)> {
         let id = entry.anime_id;
         let before = in_list(state, id);
         let history_len = state.history.len();
         let label = describe(&state.title(id), before.as_ref(), &entry);
-        let events = state.edit_entry(entry, now)?;
+        let events = state.edit_entry_from(entry, now, player)?;
         if events.is_empty() {
             return Ok((events, None));
         }
@@ -97,6 +152,7 @@ impl UndoLog {
         let change = Change {
             anime_id: id,
             before,
+            after: history_id.and_then(|_| in_list(state, id)),
             history_id,
         };
         Ok((events, self.record(change, label)))
@@ -117,6 +173,7 @@ impl UndoLog {
         let change = Change {
             anime_id: id,
             before: Some(before),
+            after: None,
             history_id: None,
         };
         Ok((events, self.record(change, label)))
@@ -130,9 +187,14 @@ impl UndoLog {
         now: Timestamp,
     ) -> Result<Option<(String, Vec<AppEvent>)>> {
         self.finish();
+        let redo = self.history_undo(state).and_then(|_| {
+            let item = state.history.last()?;
+            Some((in_list(state, item.anime_id)?, item.player.clone()))
+        });
         let Some(step) = self.steps.pop() else {
             return Ok(None);
         };
+        self.redo = None;
         let mut events = Vec::new();
         // Newest first, so an anime edited twice in one group ends up as it
         // was before the first edit.
@@ -146,10 +208,19 @@ impl UndoLog {
                 events.extend(state.remove_history(history_id)?);
             }
         }
+        if let Some((entry, player)) = redo {
+            self.redo = Some(Redo {
+                label: step.label.clone(),
+                restored: in_list(state, entry.anime_id),
+                entry,
+                player,
+            });
+        }
         Ok(Some((step.label, events)))
     }
 
     fn record(&mut self, change: Change, label: String) -> Option<String> {
+        self.redo = None;
         if let Some(open) = &mut self.open {
             open.changes.push(change);
             return None;
@@ -253,6 +324,46 @@ mod tests {
 
     fn watched(state: &AppState, id: u32) -> Option<u32> {
         in_list(state, AnimeId(id)).map(|e| e.watched_episodes)
+    }
+
+    #[test]
+    fn history_only_reverses_the_current_progress_edit() {
+        let mut state = state();
+        let mut log = UndoLog::default();
+        let now = Timestamp::UNIX_EPOCH;
+        state.save_entry(watching(1, 3), now).unwrap();
+        log.edit_from(&mut state, watching(1, 5), now, Some("mpv"))
+            .unwrap();
+        let item = state.stored().history.pop().unwrap();
+        assert_eq!(item.previous, Some(3));
+        assert_eq!(item.player.as_deref(), Some("mpv"));
+        assert_eq!(log.history_undo(&state), Some(item.id));
+        log.undo(&mut state, now).unwrap();
+        assert_eq!(watched(&state, 1), Some(3));
+        log.redo_history(&mut state, now).unwrap();
+        assert_eq!(watched(&state, 1), Some(5));
+        assert_eq!(state.history.len(), 1);
+        assert_eq!(state.history[0].player.as_deref(), Some("mpv"));
+        log.edit(&mut state, watching(2, 0), now).unwrap();
+        assert_eq!(log.history_undo(&state), None);
+        assert!(log.redo_label(&state).is_none());
+    }
+
+    #[test]
+    fn history_actions_do_not_replace_newer_synced_changes() {
+        let mut state = state();
+        let mut log = UndoLog::default();
+        let now = Timestamp::UNIX_EPOCH;
+        state.save_entry(watching(1, 3), now).unwrap();
+        log.edit(&mut state, watching(1, 4), now).unwrap();
+        state.save_entry(watching(1, 6), now).unwrap();
+        assert_eq!(log.history_undo(&state), None);
+        log.edit(&mut state, watching(1, 7), now).unwrap();
+        log.undo(&mut state, now).unwrap();
+        state.save_entry(watching(1, 8), now).unwrap();
+        assert!(log.redo_label(&state).is_none());
+        log.redo_history(&mut state, now).unwrap();
+        assert_eq!(watched(&state, 1), Some(8));
     }
 
     #[test]

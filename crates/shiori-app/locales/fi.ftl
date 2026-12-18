@@ -875,3 +875,6 @@ list-mark = Merkitse jakso { $episode } katsotuksi
 list-edit = Muokkaa listatietoja
 link-file-only = Yhdistä vain tämä tiedosto
 link-forget-file = Unohda tiedoston yhdistäminen
+history-manual = Käsin
+history-player = Seuranta ({ $player })
+history-redo = Tee uudelleen

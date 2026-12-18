@@ -46,6 +46,8 @@ struct Manual {
 #[derive(Default)]
 pub struct Tracker {
     session: UpdateSession,
+    // Close-triggered updates can arrive after the player disappears.
+    last_player: String,
     /// What is playing, identified or not.
     pub media: Option<Media>,
     /// The anime the user picked for this playback only, for the media
@@ -227,6 +229,7 @@ impl Model {
                 || old.episode.elements != media.episode.elements
         });
         let episode = media.episode.clone();
+        self.tracker.last_player.clone_from(&media.player);
         self.tracker.media = Some(media);
         self.update_suggestion(cx);
         if changed {
@@ -428,7 +431,8 @@ impl Model {
         let today = ZonedDateTime::now().date().into();
         let entry = entry_with_episode_watched(anime, state.entries.get(&id), number, today);
         let title = state.title(id);
-        self.save_entry(entry, cx);
+        let player = self.tracker.last_player.clone();
+        self.save_entry_from(entry, Some(&player), cx);
         self.set_status(t!("tracker-updated", title = &title, episode = number), cx);
     }
 

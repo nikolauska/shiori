@@ -48,7 +48,7 @@ impl TableDelegate for HistoryDelegate {
     fn column(&self, col_ix: usize, _: &App) -> Column {
         match col_ix {
             0 => Column::new("title", t!("history-column-title")).width(gpui::px(360.)),
-            1 => Column::new("details", t!("history-column-details")).width(gpui::px(140.)),
+            1 => Column::new("details", t!("history-column-details")).width(gpui::px(225.)),
             _ => Column::new("time", t!("history-column-time")).width(gpui::px(160.)),
         }
     }
@@ -83,7 +83,16 @@ impl TableDelegate for HistoryDelegate {
         let item = self.rows.get(row_ix)?;
         let text = match col_ix {
             0 => self.model.read(cx).state().title(item.anime_id),
-            1 => t!("history-episode", episode = item.episode),
+            1 => match item.previous {
+                Some(before) => {
+                    let source = item.player.as_ref().map_or_else(
+                        || t!("history-manual"),
+                        |player| t!("history-player", player = player),
+                    );
+                    format!("{before} → {} · {source}", item.episode)
+                }
+                None => t!("history-episode", episode = item.episode),
+            },
             _ => time_label(item.time),
         };
         Some(text.into())
@@ -333,6 +342,33 @@ impl Render for HistoryPage {
         let queue_count = self.queue.read(cx).delegate().rows.len();
         // A local list never queues anything.
         let local = self.model.read(cx).state().is_local();
+        let model = self.model.read(cx);
+        let action = if let Some(label) = model.undo.redo_label(model.state()) {
+            Some((
+                t!("status-undone", action = label),
+                Button::new("redo-progress")
+                    .label(t!("history-redo"))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.model.update(cx, |m, cx| m.redo_history(cx))
+                    })),
+            ))
+        } else {
+            model.undo.history_undo(model.state()).map(|id| {
+                let button = Button::new("undo-progress")
+                    .label(t!("main-undo"))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.model.update(cx, |m, cx| {
+                            if m.undo.history_undo(m.state()) == Some(id) {
+                                m.undo(cx);
+                            }
+                        })
+                    }));
+                (
+                    model.undo.last_label().unwrap_or_default().to_owned(),
+                    button,
+                )
+            })
+        };
         let clear_history = Button::new("clear-history")
             .ghost()
             .label(t!("history-clear-button"))
@@ -351,6 +387,14 @@ impl Render for HistoryPage {
                 clear_history,
                 cx,
             ))
+            .when_some(action, |page, (label, button)| {
+                page.child(
+                    h_flex()
+                        .gap_2()
+                        .child(div().min_w_0().truncate().text_sm().child(label))
+                        .child(button),
+                )
+            })
             .child(
                 div()
                     .flex_1()

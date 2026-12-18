@@ -64,12 +64,12 @@ fn schema_is_created_once() {
     let path = dir.path().join("data/anilist.sqlite");
     {
         let db = Database::open(&path).unwrap();
-        assert_eq!(db.schema_version().unwrap(), 5);
+        assert_eq!(db.schema_version().unwrap(), 6);
         db.upsert_anime(&[full_anime(1)]).unwrap();
     }
     // Reopening keeps the data and does not run the migration again.
     let db = Database::open(&path).unwrap();
-    assert_eq!(db.schema_version().unwrap(), 5);
+    assert_eq!(db.schema_version().unwrap(), 6);
     assert_eq!(db.load_all().unwrap().anime.len(), 1);
 }
 
@@ -90,7 +90,7 @@ fn a_first_version_file_gains_linked_titles_and_keeps_its_settings() {
         conn.pragma_update(None, "user_version", 1).unwrap();
     }
     let db = Database::open(&path).unwrap();
-    assert_eq!(db.schema_version().unwrap(), 5);
+    assert_eq!(db.schema_version().unwrap(), 6);
     let settings = &db.load_all().unwrap().anime_settings[&AnimeId(5)];
     assert_eq!(settings.synonyms, ["One"]);
     assert!(settings.linked.is_empty());
@@ -275,12 +275,16 @@ fn history_round_trip() {
         history,
         [
             HistoryItem {
+                previous: None,
+                player: None,
                 id: a,
                 anime_id: AnimeId(1),
                 episode: 3,
                 time: ts(100)
             },
             HistoryItem {
+                previous: None,
+                player: None,
                 id: b,
                 anime_id: AnimeId(2),
                 episode: 1,

@@ -175,6 +175,10 @@ impl AnimeSettings {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HistoryItem {
+    #[serde(default)]
+    pub previous: Option<u32>,
+    #[serde(default)]
+    pub player: Option<String>,
     pub id: i64,
     pub anime_id: AnimeId,
     pub episode: u32,
