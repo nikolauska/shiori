@@ -13,7 +13,7 @@ use jiff::tz::TimeZone;
 use shiori_app::t;
 use shiori_core::AnimeId;
 
-use shiori_app::home::{airing_schedule, continue_watching};
+use shiori_app::home::{airing_schedule, continue_watching, upcoming};
 
 use crate::ui::model::Model;
 use crate::ui::{format, poster, style};
@@ -58,12 +58,22 @@ impl HomePage {
     }
 
     fn render_continue(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let items = continue_watching(self.model.read(cx).state());
+        let model = self.model.read(cx);
+        let mut items = continue_watching(model.state());
+        let folders = !model.state().settings.library_folders.is_empty();
+        let scanning = model.library.scanning;
+        items.sort_by_key(|&(id, _)| model.next_available(id) != Some(true));
         let muted = cx.theme().muted_foreground;
         let cards = items.into_iter().map(|(id, new)| {
             let state = self.model.read(cx).state();
             let title: SharedString = state.title(id).into();
             let next = state.entries.get(&id).map_or(1, |e| e.watched_episodes + 1);
+            let available = self.model.read(cx).next_available(id);
+            let configured = folders
+                || state
+                    .anime_settings
+                    .get(&id)
+                    .is_some_and(|s| !s.folder.trim().is_empty());
             let poster = poster::view(&self.model, id, cx);
             v_flex()
                 .id(("continue", id.0 as usize))
@@ -96,13 +106,34 @@ impl HomePage {
                                 .child(t!("badge-new", count = new)),
                         ),
                 )
-                .child(div().text_sm().line_clamp(2).child(title))
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(muted)
-                        .child(t!("home-next-episode", episode = next)),
-                )
+                .child(div().text_sm().h(px(42.)).line_clamp(2).child(title))
+                .when(configured, |card| {
+                    let label = match available {
+                        Some(true) => t!("inspector-play-episode", episode = next),
+                        Some(false) => t!("home-missing", episode = next),
+                        None => t!("home-find", episode = next),
+                    };
+                    card.child(
+                        Button::new(("play-card", id.0 as usize))
+                            .small()
+                            .w_full()
+                            .when(available == Some(true), |b| b.primary())
+                            .label(label)
+                            .tooltip(t!("home-find-tip", episode = next))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.model.update(cx, |m, cx| m.play_episode(id, next, cx));
+                            })),
+                    )
+                })
+                .when(!configured, |card| {
+                    card.child(
+                        div()
+                            .text_xs()
+                            .text_color(muted)
+                            .child(t!("home-next-episode", episode = next)),
+                    )
+                })
                 .on_click(cx.listener(move |this, _, window, cx| this.open(id, window, cx)))
         });
         // Built now: the rest of this section needs `cx` again.
@@ -164,7 +195,25 @@ impl HomePage {
             .child(
                 h_flex()
                     .justify_between()
+                    .gap_2()
                     .child(div().font_semibold().child(t!("home-continue")))
+                    .when(folders && !empty, |row| {
+                        row.child(
+                            Button::new("check-files")
+                                .small()
+                                .ghost()
+                                .label(if scanning {
+                                    t!("library-reading")
+                                } else {
+                                    t!("menu-scan")
+                                })
+                                .disabled(scanning)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.model.update(cx, |m, cx| m.scan_library(cx))
+                                })),
+                        )
+                    })
+                    .child(div().flex_1())
                     .children(arrows),
             )
             .when(empty, |section| {
@@ -198,14 +247,15 @@ impl HomePage {
         let tz = TimeZone::system();
         let days = airing_schedule(self.model.read(cx).state(), Timestamp::now(), &tz, 7);
         let muted = cx.theme().muted_foreground;
-        let day_sections = days.into_iter().enumerate().map(|(i, day)| {
+        let empty = days.iter().all(|day| day.airings.is_empty());
+        let day_sections = upcoming(days).map(|(i, day)| {
             let name = match i {
                 0 => t!("home-today"),
                 1 => t!("home-tomorrow"),
                 _ => format::weekday(day.date),
             };
             let date = format::day_month(day.date);
-            let empty = day.airings.is_empty();
+
             let rows =
                 day.airings.into_iter().map(|airing| {
                     let state = self.model.read(cx).state();
@@ -292,20 +342,19 @@ impl HomePage {
                         .child(div().text_xs().text_color(muted).child(date)),
                 )
                 .children(rows)
-                .when(empty, |day| {
-                    day.child(
-                        div()
-                            .px_2()
-                            .text_xs()
-                            .text_color(muted)
-                            .child(t!("home-nothing-airing")),
-                    )
-                })
         });
         v_flex()
             .gap_3()
             .max_w(px(640.))
             .child(div().font_semibold().child(t!("home-airing-week")))
+            .when(empty, |section| {
+                section.child(
+                    div()
+                        .text_sm()
+                        .text_color(muted)
+                        .child(t!("home-nothing-airing")),
+                )
+            })
             .children(day_sections)
     }
 }

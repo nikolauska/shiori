@@ -46,9 +46,53 @@ pub struct Library {
     /// and not on every model notification.
     pub generation: u64,
     scan: Option<Task<()>>,
+    episodes: HashMap<AnimeId, Vec<(u32, u32)>>,
+}
+
+impl Library {
+    // Index ranges once per scan so rendering a card never walks the library.
+    fn index_episodes(&mut self) {
+        self.episodes.clear();
+        for episode in self.recognized.values() {
+            if let Some(id) = episode.anime_id {
+                self.episodes
+                    .entry(id)
+                    .or_default()
+                    .push(episode.episode_number_range().unwrap_or((1, 1)));
+            }
+        }
+        self.generation += 1;
+    }
+
+    pub fn available(&self, id: AnimeId, number: u32) -> Option<bool> {
+        (self.scanned && !self.scanning).then(|| {
+            self.episodes.get(&id).is_some_and(|ranges| {
+                ranges
+                    .iter()
+                    .any(|&(first, last)| (first..=last).contains(&number))
+            })
+        })
+    }
 }
 
 impl Model {
+    pub fn next_available(&self, id: AnimeId) -> Option<bool> {
+        let state = self.state();
+        let number = state.entries.get(&id)?.watched_episodes + 1;
+        match self.library.available(id, number) {
+            // A per-show folder may be outside the scanned library.
+            Some(false)
+                if state
+                    .anime_settings
+                    .get(&id)
+                    .is_some_and(|s| !s.folder.trim().is_empty()) =>
+            {
+                None
+            }
+            result => result,
+        }
+    }
+
     fn recognizer(&self) -> Recognizer {
         let state = self.state();
         Recognizer {
@@ -81,6 +125,7 @@ impl Model {
                 self.library.recognized.insert(path, episode);
             }
         }
+        self.library.index_episodes();
         cx.notify();
     }
 
@@ -104,6 +149,7 @@ impl Model {
                 self.library.recognized.insert(path, episode);
             }
         }
+        self.library.index_episodes();
         cx.notify();
     }
 
@@ -395,7 +441,7 @@ impl Model {
             }
             let _ = this.update(cx, |this, cx| {
                 this.library.scanning = false;
-                this.library.generation += 1;
+                this.library.index_episodes();
                 cx.notify();
             });
         });
@@ -472,4 +518,22 @@ fn collect_files(node: &Node, files: &mut Vec<PathBuf>) {
     } else {
         files.push(node.path.clone());
     }
+}
+
+#[test]
+fn availability_only_reports_scanned_episode_ranges() {
+    let mut library = Library::default();
+    let id = AnimeId(5);
+    assert_eq!(library.available(id, 4), None);
+    let mut ep = Episode::new(vec![]);
+    ep.anime_id = Some(id);
+    ep.set_episode_number_range((3, 5));
+    library.recognized.insert("show.mkv".into(), ep);
+    library.scanned = true;
+    library.index_episodes();
+    assert_eq!(library.available(id, 4), Some(true));
+    assert_eq!(library.available(id, 6), Some(false));
+    assert_eq!(library.available(AnimeId(2), 4), Some(false));
+    library.scanning = true;
+    assert_eq!(library.available(id, 4), None);
 }

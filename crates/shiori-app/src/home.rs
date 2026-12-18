@@ -46,6 +46,13 @@ pub struct Day {
     pub airings: Vec<Airing>,
 }
 
+/// Keep calendar offsets for Today and Tomorrow even when quiet days disappear.
+pub fn upcoming(days: Vec<Day>) -> impl Iterator<Item = (usize, Day)> {
+    days.into_iter()
+        .enumerate()
+        .filter(|(_, day)| !day.airings.is_empty())
+}
+
 /// Today and the following `days - 1` days by local date, each with the
 /// next episodes of Watching and Plan to watch anime that air on it. Only
 /// the next episode of each anime is known, so a weekly show appears once.
@@ -168,6 +175,10 @@ mod tests {
         let now: Timestamp = "2026-11-12T08:00:00Z".parse().unwrap();
         let days = airing_schedule(&state, now, &tz, 7);
         assert_eq!(days.len(), 7);
+        assert_eq!(
+            upcoming(days.clone()).map(|(i, _)| i).collect::<Vec<_>>(),
+            [0, 1]
+        );
         assert_eq!(days[0].date, jiff::civil::date(2026, 11, 12));
         // 12:00Z is 14:00 local today; 22:30Z is 00:30 tomorrow local.
         let ids = |d: &Day| d.airings.iter().map(|a| a.anime_id).collect::<Vec<_>>();

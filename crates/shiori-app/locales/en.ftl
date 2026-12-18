@@ -867,3 +867,7 @@ inspector-times-before = before
 numbering-to = to
 settings-every = every
 settings-seconds-short = s
+
+home-find = Find ep { $episode }
+home-missing = Ep { $episode } missing
+home-find-tip = Look for episode { $episode } in your folders and play it if found

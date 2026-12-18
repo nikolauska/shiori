@@ -866,3 +866,7 @@ inspector-times-before = kertaa aiemmin
 numbering-to = –
 settings-every = joka
 settings-seconds-short = s
+
+home-find = Etsi jakso { $episode }
+home-missing = Jakso { $episode } puuttuu
+home-find-tip = Etsi jakso { $episode } kansioistasi ja toista se, jos se löytyy
