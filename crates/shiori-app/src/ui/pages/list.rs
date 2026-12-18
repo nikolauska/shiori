@@ -21,8 +21,8 @@ use crate::ui::format;
 use crate::ui::icons::AppIcon;
 use crate::ui::model::Model;
 
-fn show_episode(ready_only: bool, scanning: bool, available: Option<bool>) -> bool {
-    !ready_only || scanning || available == Some(true)
+fn show_episode(scanning: bool, available: Option<bool>) -> bool {
+    scanning || available == Some(true)
 }
 
 pub struct ListPage {
@@ -103,7 +103,18 @@ impl ListPage {
         }
     }
 
+    pub fn reveal(&mut self, id: AnimeId, window: &mut Window, cx: &mut Context<Self>) {
+        if self.view.read(cx).row_ids(cx).contains(&id) {
+            return;
+        }
+        // Keep useful filters unless they hide the show opened from elsewhere.
+        self.filter
+            .update(cx, |input, cx| input.set_value("", window, cx));
+        self.set_chip(Chip::All, cx);
+    }
+
     fn set_chip(&mut self, chip: Chip, cx: &mut Context<Self>) {
+        self.ready_only = false;
         self.chip = chip;
         self.refresh(cx);
     }
@@ -115,14 +126,7 @@ impl ListPage {
         let state = self.model.read(cx).state();
         let today = format::today_in_japan();
         let model = self.model.read(cx);
-        let mut rows = list_rows(state, self.status, &filter, Default::default());
-        rows.retain(|&id| {
-            show_episode(
-                self.ready_only,
-                model.library.scanning,
-                model.next_available(id),
-            )
-        });
+        let rows = list_rows(state, self.status, &filter, Default::default());
         let count = |chip: Chip| {
             rows.iter()
                 .filter(|&&id| chip.matches(state, id, today))
@@ -130,7 +134,11 @@ impl ListPage {
         };
         self.chip_counts = Chip::ALL.map(count);
         rows.into_iter()
-            .filter(|&id| self.chip.matches(state, id, today))
+            .filter(|&id| {
+                self.chip.matches(state, id, today)
+                    && (!self.ready_only
+                        || show_episode(model.library.scanning, model.next_available(id)))
+            })
             .collect()
     }
 
@@ -190,6 +198,7 @@ impl Render for ListPage {
                 .when(!self.ready_only, |b| b.outline())
                 .disabled(scanning)
                 .on_click(cx.listener(|this, _, _, cx| {
+                    this.chip = Chip::All;
                     this.ready_only = !this.ready_only;
                     if this.ready_only {
                         this.model.update(cx, |m, cx| m.scan_library_once(cx));
@@ -206,8 +215,8 @@ impl Render for ListPage {
                 .small()
                 .rounded_full()
                 .label(label)
-                .when(chip == self.chip, |b| b.primary())
-                .when(chip != self.chip, |b| b.outline())
+                .when(!self.ready_only && chip == self.chip, |b| b.primary())
+                .when(self.ready_only || chip != self.chip, |b| b.outline())
                 // An empty chip is still shown so the row does not jump
                 // around, but there is nothing to pick.
                 .disabled(n == 0 && chip != Chip::All)
@@ -262,9 +271,8 @@ impl Render for ListPage {
 
 #[test]
 fn ready_filter_never_hides_unchecked_shows_during_a_scan() {
-    assert!(show_episode(true, true, None));
-    assert!(show_episode(true, false, Some(true)));
-    assert!(!show_episode(true, false, Some(false)));
-    assert!(!show_episode(true, false, None));
-    assert!(show_episode(false, false, None));
+    assert!(show_episode(true, None));
+    assert!(show_episode(false, Some(true)));
+    assert!(!show_episode(false, Some(false)));
+    assert!(!show_episode(false, None));
 }

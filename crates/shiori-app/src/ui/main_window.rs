@@ -250,6 +250,9 @@ impl MainWindow {
                 .filter(|e| is_in_list(Some(e)))
                 .map(|e| e.status);
             self.navigate(Page::AnimeList(status), cx);
+            self.pages
+                .list
+                .update(cx, |list, cx| list.reveal(id, window, cx));
         }
     }
 
@@ -298,6 +301,9 @@ impl MainWindow {
                     .filter(|e| is_in_list(Some(e)))
                     .map(|e| e.status);
                 self.navigate(Page::AnimeList(status), cx);
+                self.pages
+                    .list
+                    .update(cx, |list, cx| list.reveal(id, window, cx));
                 self.model.update(cx, |model, cx| model.open_anime(id, cx));
             }
             C::PlayNext(id) => self
