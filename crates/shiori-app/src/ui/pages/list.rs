@@ -21,7 +21,13 @@ use crate::ui::format;
 use crate::ui::icons::AppIcon;
 use crate::ui::model::Model;
 
+fn show_episode(ready_only: bool, scanning: bool, available: Option<bool>) -> bool {
+    !ready_only || scanning || available == Some(true)
+}
+
 pub struct ListPage {
+    ready_only: bool,
+    generation: u64,
     model: Entity<Model>,
     view: Entity<AnimeView>,
     filter: Entity<InputState>,
@@ -37,6 +43,18 @@ impl ListPage {
         let view = cx.new(|cx| AnimeView::new(model.clone(), Place::AnimeList, window, cx));
         let filter = cx.new(|cx| InputState::new(window, cx).placeholder(t!("list-filter")));
         let subscriptions = vec![
+            cx.observe(&model, |this, model, cx| {
+                let library = &model.read(cx).library;
+                if library.generation != this.generation && !library.scanning {
+                    this.generation = library.generation;
+                    if model.read(cx).state().settings.library_folders.is_empty() {
+                        this.ready_only = false;
+                    }
+                    this.refresh(cx);
+                } else if library.scanning {
+                    cx.notify();
+                }
+            }),
             cx.subscribe(&model, |this, _, event: &AppEvent, cx| {
                 // Only changes to the data can change which rows are shown;
                 // a poster arriving does not.
@@ -61,6 +79,8 @@ impl ListPage {
             }),
         ];
         let mut page = Self {
+            ready_only: false,
+            generation: 0,
             model,
             view,
             filter,
@@ -76,6 +96,7 @@ impl ListPage {
     pub fn set_status(&mut self, status: Option<ListStatus>, cx: &mut Context<Self>) {
         if self.status != status {
             self.status = status;
+            self.ready_only = false;
             // A chip picked for one status rarely means anything for another.
             self.chip = Chip::All;
             self.refresh(cx);
@@ -93,7 +114,15 @@ impl ListPage {
         let filter = self.filter.read(cx).value().to_string();
         let state = self.model.read(cx).state();
         let today = format::today_in_japan();
-        let rows = list_rows(state, self.status, &filter, Default::default());
+        let model = self.model.read(cx);
+        let mut rows = list_rows(state, self.status, &filter, Default::default());
+        rows.retain(|&id| {
+            show_episode(
+                self.ready_only,
+                model.library.scanning,
+                model.next_available(id),
+            )
+        });
         let count = |chip: Chip| {
             rows.iter()
                 .filter(|&&id| chip.matches(state, id, today))
@@ -117,6 +146,10 @@ impl ListPage {
     /// the mouse, so rows keep their place and stay while they are still in
     /// this status; only anime new to the list are added, at the end.
     fn update_rows(&mut self, cx: &mut Context<Self>) {
+        if self.ready_only {
+            self.refresh(cx);
+            return;
+        }
         let fresh = self.compute_rows(cx);
         let state = self.model.read(cx).state();
         let status = self.status;
@@ -140,6 +173,30 @@ impl Render for ListPage {
             .status
             .map_or_else(|| t!("list-title"), format::status_label);
         let count = self.view.read(cx).rows(cx);
+        let model = self.model.read(cx);
+        let scanning = model.library.scanning;
+        let ready = (self.status == Some(ListStatus::Watching)
+            && !model.state().settings.library_folders.is_empty())
+        .then(|| {
+            Button::new("ready")
+                .small()
+                .rounded_full()
+                .label(if scanning {
+                    t!("library-reading")
+                } else {
+                    t!("list-ready")
+                })
+                .when(self.ready_only, |b| b.primary())
+                .when(!self.ready_only, |b| b.outline())
+                .disabled(scanning)
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.ready_only = !this.ready_only;
+                    if this.ready_only {
+                        this.model.update(cx, |m, cx| m.scan_library_once(cx));
+                    }
+                    this.refresh(cx);
+                }))
+        });
         let chips = Chip::ALL.iter().zip(self.chip_counts).map(|(&chip, n)| {
             let label = match chip {
                 Chip::All => chip.label().to_owned(),
@@ -190,7 +247,24 @@ impl Render for ListPage {
                             }),
                     ),
             )
-            .child(h_flex().gap_2().px_4().py_2().flex_wrap().children(chips))
+            .child(
+                h_flex()
+                    .gap_2()
+                    .px_4()
+                    .py_2()
+                    .flex_wrap()
+                    .children(chips)
+                    .children(ready),
+            )
             .child(div().flex_1().min_h_0().child(self.view.clone()))
     }
+}
+
+#[test]
+fn ready_filter_never_hides_unchecked_shows_during_a_scan() {
+    assert!(show_episode(true, true, None));
+    assert!(show_episode(true, false, Some(true)));
+    assert!(!show_episode(true, false, Some(false)));
+    assert!(!show_episode(true, false, None));
+    assert!(show_episode(false, false, None));
 }

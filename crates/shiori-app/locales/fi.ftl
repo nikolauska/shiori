@@ -870,3 +870,6 @@ settings-seconds-short = s
 home-find = Etsi jakso { $episode }
 home-missing = Jakso { $episode } puuttuu
 home-find-tip = Etsi jakso { $episode } kansioistasi ja toista se, jos se löytyy
+list-ready = Toistettavissa
+list-mark = Merkitse jakso { $episode } katsotuksi
+list-edit = Muokkaa listatietoja

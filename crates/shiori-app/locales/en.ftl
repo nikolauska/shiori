@@ -871,3 +871,6 @@ settings-seconds-short = s
 home-find = Find ep { $episode }
 home-missing = Ep { $episode } missing
 home-find-tip = Look for episode { $episode } in your folders and play it if found
+list-ready = Ready to play
+list-mark = Mark episode { $episode } watched
+list-edit = Edit list entry

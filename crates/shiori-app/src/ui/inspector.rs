@@ -124,6 +124,7 @@ pub struct Inspector {
     saved_shown: bool,
     /// The Details tab shows a few tags and three lines of synopsis until
     /// asked for the rest; another anime starts folded again.
+    edit_open: bool,
     tags_open: bool,
     synopsis_open: bool,
     /// The star under the pointer, counted from 1, so the label can say what
@@ -252,6 +253,7 @@ impl Inspector {
             settings_for: None,
             saves: 0,
             saved_shown: false,
+            edit_open: false,
             tags_open: false,
             synopsis_open: false,
             score_hover: None,
@@ -293,6 +295,7 @@ impl Inspector {
     }
 
     fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.edit_open = false;
         self.tags_open = false;
         self.synopsis_open = false;
         self.score_hover = None;
@@ -1145,36 +1148,12 @@ impl Inspector {
         });
         v_flex()
             .py_2()
-            .child(
-                div()
-                    .px_4()
-                    .py_1()
-                    .child(self.status_buttons(Some(entry.status), cx)),
-            )
-            .children(
-                (entry.status == ListStatus::Completed)
-                    .then(|| self.render_up_next(id, cx))
-                    .flatten(),
-            )
-            .child(Self::row(t!("inspector-episodes"), stepper, cx))
-            .child(Self::row(
-                t!("inspector-score"),
-                self.score_control(entry.score, cx),
-                cx,
-            ))
-            .child(Self::row(t!("inspector-started"), started, cx))
-            .child(Self::row(t!("inspector-completed"), completed, cx))
-            .child(Self::row(t!("inspector-rewatching"), rewatch, cx))
-            .child(Self::row(
-                t!("inspector-notes"),
-                div().h(px(64.)).child(Textarea::new(&self.notes)),
-                cx,
-            ))
+            .gap_1()
             .child(
                 h_flex()
                     .gap_2()
                     .px_4()
-                    .pt_3()
+                    .pb_2()
                     .child({
                         let model = self.model.clone();
                         Button::new("play-next")
@@ -1198,6 +1177,77 @@ impl Inspector {
                     .child(div().flex_1())
                     .children(saved),
             )
+            .when(!self.edit_open, |body| {
+                body.child(Self::row(
+                    t!("inspector-episodes"),
+                    div().text_sm().child(format!(
+                        "{} / {}",
+                        entry.watched_episodes,
+                        total.map_or("?".to_owned(), |n| n.to_string())
+                    )),
+                    cx,
+                ))
+            })
+            .when(
+                entry.status == ListStatus::Watching && next <= self.episode_limit(cx),
+                |body| {
+                    body.child(
+                        div().px_4().child(
+                            Button::new("mark-watched")
+                                .small()
+                                .outline()
+                                .label(t!("list-mark", episode = next))
+                                .on_click(
+                                    cx.listener(|this, _, window, cx| this.step(1, window, cx)),
+                                ),
+                        ),
+                    )
+                },
+            )
+            .child(
+                div()
+                    .px_4()
+                    .py_1()
+                    .child(self.status_buttons(Some(entry.status), cx)),
+            )
+            .children(
+                (entry.status == ListStatus::Completed)
+                    .then(|| self.render_up_next(id, cx))
+                    .flatten(),
+            )
+            .child(
+                div().px_4().child(
+                    Button::new("edit-entry")
+                        .small()
+                        .ghost()
+                        .icon(if self.edit_open {
+                            IconName::ChevronDown
+                        } else {
+                            IconName::ChevronRight
+                        })
+                        .label(t!("list-edit"))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.edit_open = !this.edit_open;
+                            cx.notify();
+                        })),
+                ),
+            )
+            .when(self.edit_open, |body| {
+                body.child(Self::row(t!("inspector-episodes"), stepper, cx))
+                    .child(Self::row(
+                        t!("inspector-score"),
+                        self.score_control(entry.score, cx),
+                        cx,
+                    ))
+                    .child(Self::row(t!("inspector-started"), started, cx))
+                    .child(Self::row(t!("inspector-completed"), completed, cx))
+                    .child(Self::row(t!("inspector-rewatching"), rewatch, cx))
+                    .child(Self::row(
+                        t!("inspector-notes"),
+                        div().h(px(64.)).child(Textarea::new(&self.notes)),
+                        cx,
+                    ))
+            })
             .into_any_element()
     }
 
