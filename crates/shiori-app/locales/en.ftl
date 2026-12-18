@@ -541,9 +541,11 @@ playing-countdown-paused = Updating in { $time } (paused)
 playing-when-closed = Updates when closed
 playing-skips-ahead = Skips ahead of episode { $episode }
 playing-updated = Updated
-playing-cancelled = Cancelled
+playing-cancelled = Tracking paused for this episode
 update-button =
     { $kind ->
+        [pause] Pause tracking
+        [resume] Resume tracking
         [now] Update now
         [cancel] Cancel
         [update] Update

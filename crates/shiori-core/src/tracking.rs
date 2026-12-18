@@ -200,6 +200,7 @@ pub enum SessionInput {
     },
     /// The user agrees, or asks to update now.
     Accept,
+    Resume,
     Cancel,
 }
 
@@ -268,6 +269,13 @@ impl UpdateSession {
             SessionInput::EpisodeChanged { episode: None, .. } => {
                 self.media_closed(lookup, &mut out)
             }
+            SessionInput::Resume => {
+                if self.dismissed && !self.committed {
+                    self.dismissed = false;
+                    self.evaluate(lookup, &mut out);
+                }
+            }
+            SessionInput::Tick { .. } if self.dismissed => {}
             SessionInput::Tick { player_focused } => {
                 self.paused = self.settings.pause_when_unfocused && !player_focused;
                 if !self.paused {
@@ -841,6 +849,19 @@ mod tests {
         run.play(episode(&["6"]), UpdateSettings::default());
         assert_eq!(run.phase(), Phase::Countdown);
         assert_eq!(run.session.state().remaining, Duration::from_secs(120));
+    }
+
+    #[test]
+    fn resume_preserves_the_remaining_delay() {
+        let mut run = Run::new(4);
+        run.play(episode(&["5"]), UpdateSettings::default())
+            .ticks(5, true);
+        run.send(SessionInput::Cancel)
+            .ticks(130, true)
+            .send(SessionInput::Resume);
+        assert_eq!(run.session.state().remaining, Duration::from_secs(115));
+        run.ticks(115, true);
+        assert_eq!(run.commits(), 1);
     }
 
     #[test]

@@ -349,6 +349,10 @@ impl Model {
         self.handle_session(SessionInput::Accept, cx);
     }
 
+    pub fn resume_update(&mut self, cx: &mut Context<Self>) {
+        self.handle_session(SessionInput::Resume, cx);
+    }
+
     pub fn cancel_update(&mut self, cx: &mut Context<Self>) {
         self.handle_session(SessionInput::Cancel, cx);
     }

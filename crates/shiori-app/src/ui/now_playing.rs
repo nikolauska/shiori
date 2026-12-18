@@ -75,14 +75,14 @@ fn update(model: &Model, media: &Media) -> Update {
                 attention: false,
                 progress: (delay > 0)
                     .then(|| 1.0 - (remaining as f32 / delay as f32).clamp(0.0, 1.0)),
-                buttons: &[("now", true), ("cancel", false)],
+                buttons: &[("now", true), ("pause", false)],
             }
         }
         Phase::WaitingForClose => Update {
             detail: t!("playing-when-closed"),
             attention: false,
             progress: None,
-            buttons: &[("now", true), ("cancel", false)],
+            buttons: &[("now", true), ("pause", false)],
         },
         Phase::Confirming => Update {
             detail: t!("playing-skips-ahead", episode = state.previous_episode),
@@ -95,7 +95,7 @@ fn update(model: &Model, media: &Media) -> Update {
             detail: t!("playing-cancelled"),
             attention: false,
             progress: None,
-            buttons: &[("anyway", true)],
+            buttons: &[("resume", false), ("anyway", true)],
         },
     }
 }
@@ -110,7 +110,9 @@ fn buttons(model: &Entity<Model>, update: &Update) -> impl Iterator<Item = Butto
             .when(!accept, |b| b.ghost())
             .on_click(move |_, _, cx| {
                 model.update(cx, |model, cx| {
-                    if accept {
+                    if kind == "resume" {
+                        model.resume_update(cx)
+                    } else if accept {
                         model.accept_update(cx)
                     } else {
                         model.cancel_update(cx)

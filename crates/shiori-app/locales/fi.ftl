@@ -549,9 +549,11 @@ playing-countdown-paused = Päivitetään { $time } kuluttua (keskeytetty)
 playing-when-closed = Päivitetään, kun soitin suljetaan
 playing-skips-ahead = Hyppää jakson { $episode } yli
 playing-updated = Päivitetty
-playing-cancelled = Peruttu
+playing-cancelled = Tämän jakson seuranta on keskeytetty
 update-button =
     { $kind ->
+        [pause] Keskeytä seuranta
+        [resume] Jatka seurantaa
         [now] Päivitä nyt
         [cancel] Peruuta
         [update] Päivitä
