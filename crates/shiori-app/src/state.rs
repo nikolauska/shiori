@@ -19,6 +19,7 @@ use shiori_store::{Accounts, Database, ListLocation, Settings};
 use shiori_sync::queue::{Reconcile, Step};
 use shiori_sync::sync::entries_to_prune;
 use shiori_sync::{AccountInfo, FetchedList, SavedEntry, ServiceError, SyncQueue};
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum AppEvent {
@@ -53,6 +54,7 @@ pub struct AppState {
     pub anime: BTreeMap<AnimeId, Anime>,
     pub entries: BTreeMap<AnimeId, ListEntry>,
     pub anime_settings: BTreeMap<AnimeId, AnimeSettings>,
+    pub file_matches: BTreeMap<PathBuf, AnimeId>,
     pub history: Vec<HistoryItem>,
     pub queue: SyncQueue,
     pub title_index: TitleIndex,
@@ -72,6 +74,7 @@ impl AppState {
             anime: BTreeMap::new(),
             entries: BTreeMap::new(),
             anime_settings: BTreeMap::new(),
+            file_matches: BTreeMap::new(),
             history: Vec::new(),
             queue: SyncQueue::new(Vec::new()),
             title_index: TitleIndex::default(),
@@ -92,9 +95,20 @@ impl AppState {
         self.anime = loaded.anime;
         self.entries = loaded.entries;
         self.anime_settings = loaded.anime_settings;
+        self.file_matches = loaded.file_matches;
         self.history = loaded.history;
         self.queue = SyncQueue::new(loaded.queue);
         self.numbering = Numbering::new(loaded.numbering);
+        Ok(())
+    }
+
+    pub fn set_file_match(&mut self, path: &Path, id: Option<AnimeId>) -> Result<()> {
+        self.db.set_file_match(path, id)?;
+        if let Some(id) = id {
+            self.file_matches.insert(path.to_owned(), id);
+        } else {
+            self.file_matches.remove(path);
+        }
         Ok(())
     }
 
@@ -339,6 +353,7 @@ impl AppState {
         }
         let title = self.title(id);
         self.db.delete_anime(id)?;
+        self.file_matches.retain(|_, matched| *matched != id);
         self.anime.remove(&id);
         self.title_index.remove(id);
         let mut events = Vec::new();

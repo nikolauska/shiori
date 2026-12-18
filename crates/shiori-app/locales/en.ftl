@@ -874,3 +874,5 @@ home-find-tip = Look for episode { $episode } in your folders and play it if fou
 list-ready = Ready to play
 list-mark = Mark episode { $episode } watched
 list-edit = Edit list entry
+link-file-only = Match this file only
+link-forget-file = Forget file match

@@ -11,6 +11,7 @@ use shiori_core::{Anime, AnimeId, Episode};
 /// changes made to the list meanwhile are seen by the next search.
 #[derive(Debug, Clone, Default)]
 pub struct Recognizer {
+    pub file_matches: BTreeMap<PathBuf, AnimeId>,
     pub index: TitleIndex,
     pub anime: BTreeMap<AnimeId, Anime>,
     pub relations: Relations,
@@ -30,6 +31,14 @@ impl Recognizer {
         let mut episode = parse_path(path, &self.library_folders, ParseOptions::default());
         if !episode.is_video_file() {
             return None;
+        }
+        if let Some(&id) = self
+            .file_matches
+            .get(path)
+            .filter(|id| self.anime.contains_key(id))
+        {
+            episode.anime_id = Some(id);
+            return Some(episode);
         }
         identify(
             &mut episode,

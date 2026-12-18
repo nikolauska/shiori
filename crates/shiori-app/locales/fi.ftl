@@ -873,3 +873,5 @@ home-find-tip = Etsi jakso { $episode } kansioistasi ja toista se, jos se löyty
 list-ready = Toistettavissa
 list-mark = Merkitse jakso { $episode } katsotuksi
 list-edit = Muokkaa listatietoja
+link-file-only = Yhdistä vain tämä tiedosto
+link-forget-file = Unohda tiedoston yhdistäminen

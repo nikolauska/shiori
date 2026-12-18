@@ -134,6 +134,14 @@ pub fn choose_media(
 /// Identifies the episode in place against the list and the database.
 pub fn identify_media(media: &mut Media, state: &AppState, relations: &Relations) {
     media.episode = media.parsed.clone();
+    if let Source::File(path) = &media.source
+        && let Some(&id) = state.file_matches.get(path)
+        && state.anime.contains_key(&id)
+    {
+        media.episode.anime_id = Some(id);
+        media.matched = Some(MatchReason::Manual);
+        return;
+    }
     media.matched = identify_with_reason(
         &mut media.episode,
         &state.title_index,
@@ -306,6 +314,28 @@ mod tests {
         );
         assert_eq!(media.episode.title(), Some("Show"));
         assert_eq!(media.episode.episode_number_range(), Some((3, 3)));
+    }
+
+    #[test]
+    fn file_match_applies_to_detection_until_forgotten() {
+        let path = "/a/Show - 03.mkv";
+        let results = [detected("mpv", 1, &[(File, path)])];
+        let mut media = choose_media(&results, &Settings::default(), None).unwrap();
+        let mut state = AppState::new(
+            shiori_store::Database::open_in_memory().unwrap(),
+            Settings::default(),
+            Default::default(),
+        )
+        .unwrap();
+        let id = AnimeId(5);
+        state.store_anime(vec![Anime::new(id)]).unwrap();
+        state.set_file_match(Path::new(path), Some(id)).unwrap();
+        identify_media(&mut media, &state, &Relations::default());
+        assert_eq!(media.episode.anime_id, Some(id));
+        assert_eq!(media.episode.episode_number_range(), Some((3, 3)));
+        state.set_file_match(Path::new(path), None).unwrap();
+        identify_media(&mut media, &state, &Relations::default());
+        assert_eq!(media.episode.anime_id, None);
     }
 
     #[test]

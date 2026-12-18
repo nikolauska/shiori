@@ -93,9 +93,25 @@ impl Model {
         }
     }
 
+    pub fn match_file(&mut self, path: &Path, id: Option<AnimeId>, cx: &mut Context<Self>) {
+        if let Err(error) = self.startup.state.set_file_match(path, id) {
+            self.apply(Err(error), cx);
+            return;
+        }
+        if let Some(ep) = self.recognizer().file(path) {
+            self.library.recognized.insert(path.to_owned(), ep);
+            self.library.index_episodes();
+        }
+        if let Some(media) = self.tracker.media.clone() {
+            self.media_found(Some(media), cx);
+        }
+        cx.notify();
+    }
+
     fn recognizer(&self) -> Recognizer {
         let state = self.state();
         Recognizer {
+            file_matches: state.file_matches.clone(),
             index: state.title_index.clone(),
             anime: state.anime.clone(),
             relations: self.tracker.relations.clone(),

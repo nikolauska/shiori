@@ -1,0 +1,4 @@
+CREATE TABLE file_matches (
+  path TEXT PRIMARY KEY NOT NULL,
+  anime_id INTEGER NOT NULL REFERENCES anime(id) ON DELETE CASCADE
+);

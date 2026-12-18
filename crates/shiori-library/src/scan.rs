@@ -271,6 +271,7 @@ mod tests {
         .map(|a| (a.id, a))
         .collect();
         Recognizer {
+            file_matches: Default::default(),
             index: TitleIndex::build(anime.values(), |_| None),
             anime,
             relations: Relations::parse("", ServiceId::AniList),
@@ -380,4 +381,19 @@ mod tests {
         assert_eq!(tree.children()[1].children().len(), 3);
         assert_eq!(video_files(&[dir.path().to_owned()]).len(), 4);
     }
+}
+
+#[test]
+fn explicit_file_match_changes_only_the_chosen_path() {
+    use crate::Recognizer;
+    let mut r = Recognizer::default();
+    let path = Path::new("one/Blue Box - 06.mkv");
+    let id = AnimeId(7);
+    r.anime.insert(id, shiori_core::Anime::new(id));
+    r.file_matches.insert(path.to_owned(), id);
+    assert_eq!(r.file(path).unwrap().anime_id, Some(id));
+    assert_ne!(
+        r.file(Path::new("two/Blue Box - 06.mkv")).unwrap().anime_id,
+        Some(id)
+    );
 }

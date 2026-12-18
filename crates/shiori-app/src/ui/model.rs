@@ -278,7 +278,14 @@ impl Model {
                 }
                 // The old entries belong to another list now; putting them
                 // back would write them into this one.
-                AppEvent::ListReplaced => self.undo.clear(),
+                AppEvent::ListReplaced => {
+                    self.undo.clear();
+                    // Cached recognition belongs to the old list and its file rules.
+                    if self.library.scanned {
+                        self.library.recognized.clear();
+                        self.scan_library(cx);
+                    }
+                }
                 _ => {}
             }
             cx.emit(event);

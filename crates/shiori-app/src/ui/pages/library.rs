@@ -211,8 +211,7 @@ impl TableDelegate for LibraryDelegate {
             return menu;
         };
         let anime_id = self.episode(&row, cx).and_then(|e| e.anime_id);
-        // A video file that was read but matched nothing.
-        let unrecognized = self.episode(&row, cx).is_some_and(|e| e.anime_id.is_none());
+        let video = self.episode(&row, cx).is_some();
         let path = row.path.clone();
         // The title matched, but the number is above the anime's count.
         let miss = self
@@ -246,7 +245,16 @@ impl TableDelegate for LibraryDelegate {
                 },
             ));
         }
-        if unrecognized {
+        if self.model.read(cx).state().file_matches.contains_key(&path) {
+            let model = self.model.clone();
+            let file = path.clone();
+            menu = menu.item(PopupMenuItem::new(t!("link-forget-file")).on_click(
+                move |_, _, cx| {
+                    model.update(cx, |m, cx| m.match_file(&file, None, cx));
+                },
+            ));
+        }
+        if video {
             let model = self.model.clone();
             menu = menu.item(PopupMenuItem::new(t!("library-link")).on_click(
                 move |_, window, cx| {

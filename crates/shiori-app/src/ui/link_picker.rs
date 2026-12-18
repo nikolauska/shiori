@@ -33,8 +33,7 @@ use super::{format, poster, style};
 pub enum Target {
     /// The media playing now.
     NowPlaying,
-    /// A library file. Only remembering makes sense for it: there is no
-    /// playback to link once.
+    /// An exact file path, unless the user opts into a title-wide rule.
     File(PathBuf),
 }
 
@@ -126,7 +125,8 @@ impl LinkPicker {
         cx: &mut Context<Self>,
     ) -> Self {
         let title = episode.title().unwrap_or_default().to_owned();
-        let episode_for_remember = episode.clone();
+        let remember = matches!(target, Target::NowPlaying)
+            && title_to_remember(&episode).is_some_and(|t| !is_generic_title(&t));
         let query = cx.new(|cx| InputState::new(window, cx).default_value(title.clone()));
         let subscription =
             cx.subscribe_in(&query, window, |this, _, event, window, cx| match event {
@@ -145,8 +145,7 @@ impl LinkPicker {
             searching: false,
             selected: None,
             // A title like "S2" would link files of other anime too.
-            remember: title_to_remember(&episode_for_remember)
-                .is_some_and(|t| !is_generic_title(&t)),
+            remember,
             problem: None,
             _subscriptions: vec![subscription],
         };
@@ -315,12 +314,13 @@ impl LinkPicker {
                 self.model
                     .update(cx, |model, cx| model.link_now_playing(id, remember, cx));
             }
-            Target::File(_) => {
-                if title.is_empty() {
-                    return;
-                }
-                self.model
-                    .update(cx, |model, cx| model.link_title(id, &title, cx));
+            Target::File(path) => {
+                self.model.update(cx, |model, cx| {
+                    model.match_file(&path, Some(id), cx);
+                    if self.remember && !title.is_empty() {
+                        model.link_title(id, &title, cx);
+                    }
+                });
             }
         }
         window.close_dialog(cx);
@@ -552,7 +552,7 @@ impl Render for LinkPicker {
                     ),
             )
             .child(div().h(px(1.)).bg(cx.theme().border))
-            .when(now_playing && can_remember && selected.is_some(), |el| {
+            .when(can_remember && selected.is_some(), |el| {
                 el.child(
                     Checkbox::new("remember")
                         .checked(self.remember)
@@ -583,7 +583,11 @@ impl Render for LinkPicker {
                     .child(
                         Button::new("link")
                             .primary()
-                            .label(t!("link-button"))
+                            .label(if !now_playing && !self.remember {
+                                t!("link-file-only")
+                            } else {
+                                t!("link-button")
+                            })
                             .disabled(selected.is_none())
                             .on_click(cx.listener(|this, _, window, cx| this.link(window, cx))),
                     ),

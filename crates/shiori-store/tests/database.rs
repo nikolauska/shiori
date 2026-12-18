@@ -64,12 +64,12 @@ fn schema_is_created_once() {
     let path = dir.path().join("data/anilist.sqlite");
     {
         let db = Database::open(&path).unwrap();
-        assert_eq!(db.schema_version().unwrap(), 4);
+        assert_eq!(db.schema_version().unwrap(), 5);
         db.upsert_anime(&[full_anime(1)]).unwrap();
     }
     // Reopening keeps the data and does not run the migration again.
     let db = Database::open(&path).unwrap();
-    assert_eq!(db.schema_version().unwrap(), 4);
+    assert_eq!(db.schema_version().unwrap(), 5);
     assert_eq!(db.load_all().unwrap().anime.len(), 1);
 }
 
@@ -90,7 +90,7 @@ fn a_first_version_file_gains_linked_titles_and_keeps_its_settings() {
         conn.pragma_update(None, "user_version", 1).unwrap();
     }
     let db = Database::open(&path).unwrap();
-    assert_eq!(db.schema_version().unwrap(), 4);
+    assert_eq!(db.schema_version().unwrap(), 5);
     let settings = &db.load_all().unwrap().anime_settings[&AnimeId(5)];
     assert_eq!(settings.synonyms, ["One"]);
     assert!(settings.linked.is_empty());
@@ -399,4 +399,15 @@ fn a_backup_restores_everything_and_other_files_are_refused() {
     assert!(db.restore_from(&other).is_err());
     // A refused file changes nothing.
     assert_eq!(db.load_all().unwrap().entries.len(), 1);
+}
+
+#[test]
+fn file_match_can_be_reassigned_and_forgotten() {
+    let db = Database::open_in_memory().unwrap();
+    db.upsert_anime(&[full_anime(1), full_anime(2)]).unwrap();
+    let path = std::path::Path::new("Anime/Blue Box - 06.mkv");
+    for id in [Some(AnimeId(1)), Some(AnimeId(2)), None] {
+        db.set_file_match(path, id).unwrap();
+        assert_eq!(db.load_all().unwrap().file_matches.get(path).copied(), id);
+    }
 }

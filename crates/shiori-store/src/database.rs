@@ -1,7 +1,7 @@
 //! The SQLite database of one service.
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use jiff::Timestamp;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Row, params};
@@ -21,11 +21,13 @@ const MIGRATIONS: &[&str] = &[
     include_str!("sql/002_linked_titles.sql"),
     include_str!("sql/003_numbering.sql"),
     include_str!("sql/004_mal_id.sql"),
+    include_str!("sql/005_file_matches.sql"),
 ];
 
 /// Everything loaded at start.
 #[derive(Debug, Default)]
 pub struct Loaded {
+    pub file_matches: BTreeMap<PathBuf, AnimeId>,
     pub anime: BTreeMap<AnimeId, Anime>,
     pub entries: BTreeMap<AnimeId, ListEntry>,
     pub anime_settings: BTreeMap<AnimeId, AnimeSettings>,
@@ -160,7 +162,19 @@ impl Database {
     }
 
     pub fn load_all(&self) -> Result<Loaded> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT path, anime_id FROM file_matches")?;
+        let file_matches = stmt
+            .query_map([], |row| {
+                Ok((
+                    PathBuf::from(row.get::<_, String>(0)?),
+                    AnimeId(row.get(1)?),
+                ))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
         Ok(Loaded {
+            file_matches,
             anime: self.load_anime()?,
             entries: self.load_entries()?,
             anime_settings: self.load_anime_settings()?,
@@ -168,6 +182,23 @@ impl Database {
             queue: self.load_queue()?,
             numbering: self.load_numbering()?,
         })
+    }
+
+    pub fn set_file_match(&self, path: &Path, id: Option<AnimeId>) -> Result<()> {
+        // Lossy conversion could merge two different file names.
+        let path = path.to_str().ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "Invalid Unicode in file path",
+            )
+        })?;
+        if let Some(id) = id {
+            self.conn.execute("INSERT INTO file_matches(path,anime_id) VALUES (?1,?2) ON CONFLICT(path) DO UPDATE SET anime_id=excluded.anime_id",params![path,id.0])?;
+        } else {
+            self.conn
+                .execute("DELETE FROM file_matches WHERE path=?1", [path])?;
+        }
+        Ok(())
     }
 
     // Anime
