@@ -8,7 +8,7 @@ use std::collections::{BTreeSet, HashMap};
 use jiff::Timestamp;
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
-use shiori_core::anime::airing_status;
+use shiori_core::anime::{aired_episodes, airing_status};
 use shiori_core::date::Season;
 use shiori_core::entry::is_in_list;
 use shiori_core::{AiringStatus, Anime, AnimeId, ListEntry, ListStatus};
@@ -317,12 +317,7 @@ pub fn new_episodes(anime: Option<&Anime>, entry: Option<&ListEntry>) -> u32 {
         (Some(anime), Some(entry))
             if entry.status == ListStatus::Watching && is_in_list(Some(entry)) =>
         {
-            let aired = match anime.episode_count {
-                // A finished count caps a stale aired number.
-                Some(count) if anime.last_aired_episode > count => count,
-                _ => anime.last_aired_episode,
-            };
-            aired.saturating_sub(entry.watched_episodes)
+            aired_episodes(anime).saturating_sub(entry.watched_episodes)
         }
         _ => 0,
     }
@@ -565,6 +560,10 @@ mod tests {
         entry.status = ListStatus::Watching;
         anime.last_aired_episode = 0;
         assert_eq!(new_episodes(Some(&anime), Some(&entry)), 0);
+        // After the final episode the service sends no next episode, so the
+        // aired number is 0; the finished count still counts as aired.
+        anime.status = shiori_core::AiringStatus::FinishedAiring;
+        assert_eq!(new_episodes(Some(&anime), Some(&entry)), 1);
     }
 
     #[test]

@@ -165,6 +165,19 @@ pub fn airing_status(anime: &Anime, today_in_japan: Date) -> AiringStatus {
     AiringStatus::NotYetAired
 }
 
+/// How many episodes have aired, by the stored data.
+pub fn aired_episodes(anime: &Anime) -> u32 {
+    match anime.episode_count.filter(|&n| n > 0) {
+        // Services stop sending a next episode once the last one airs, which
+        // leaves the stored aired number at 0 or one short. A finished
+        // anime has aired its whole count.
+        Some(count) if anime.status == AiringStatus::FinishedAiring => count,
+        // A finished count caps a stale aired number.
+        Some(count) => anime.last_aired_episode.min(count),
+        None => anime.last_aired_episode,
+    }
+}
+
 pub fn is_aired_yet(anime: &Anime, today_in_japan: Date) -> bool {
     let aired = |s| matches!(s, AiringStatus::FinishedAiring | AiringStatus::Airing);
     aired(anime.status) || aired(airing_status(anime, today_in_japan))

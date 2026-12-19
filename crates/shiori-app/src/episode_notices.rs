@@ -17,7 +17,7 @@ use crate::state::AppState;
 /// How many episodes of `anime` have aired by `now`.
 pub fn aired_episodes(anime: &Anime, now: Timestamp) -> u32 {
     let next_has_aired = anime.next_episode_time.is_some_and(|time| time <= now);
-    anime.last_aired_episode + u32::from(next_has_aired)
+    shiori_core::anime::aired_episodes(anime) + u32::from(next_has_aired)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
