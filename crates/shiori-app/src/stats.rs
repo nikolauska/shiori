@@ -97,7 +97,11 @@ pub fn compute(state: &AppState, now: Timestamp, tz: &TimeZone) -> Stats {
         by_status,
         episodes,
         minutes,
-        mean_score: (scored > 0).then(|| score_sum as f32 / scored as f32 / 10.0),
+        mean_score: if scored == 0 {
+            None
+        } else {
+            Some(score_sum as f32 / scored as f32 / 10.0)
+        },
         scores,
         genres: top(genres),
         studios: top(studios),
