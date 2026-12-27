@@ -366,6 +366,8 @@ queue-clear-detail = Changes not yet sent to { $service } are lost.
 queue-clear = Clear queue
 history-clear-button = Clear history...
 queue-clear-button = Clear queue...
+history-finales = Finales
+history-no-finales = No final episodes in history.
 history-title = History
 queue-title = Sync queue
 

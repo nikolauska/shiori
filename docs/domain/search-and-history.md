@@ -30,6 +30,8 @@ Opening an anime shows its cover, all its titles, type, episode count and length
 
 The history lists every episode marked as watched, newest first: the anime, the episode, and when. Both automatic updates and progress you set by hand appear in it.
 
+Progress shows the episode recorded at the time and the latest known episode total. A checkmark marks the final episode. Choose **Finales** to show only those entries. If the total is unknown, Shiori shows a question mark and leaves the entry out of Finales.
+
 You can remove single lines or clear the whole history. The history is a log only: removing a line does not change your list.
 
 The history is kept on your computer and is not sent to the list service.

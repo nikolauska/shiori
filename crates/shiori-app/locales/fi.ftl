@@ -370,6 +370,8 @@ queue-clear-detail = Muutokset, joita ei ole vielä lähetetty palveluun { $serv
 queue-clear = Tyhjennä jono
 history-clear-button = Tyhjennä historia...
 queue-clear-button = Tyhjennä jono...
+history-finales = Päätösjaksot
+history-no-finales = Historiassa ei ole päätösjaksoja.
 history-title = Historia
 queue-title = Synkronointijono
 

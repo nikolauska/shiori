@@ -5,6 +5,7 @@ use gpui::{
     App, AppContext as _, Context, Entity, IntoElement, ParentElement, Render, SharedString,
     Styled, Subscription, Window, div,
 };
+use gpui::{InteractiveElement as _, StatefulInteractiveElement as _};
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
 use gpui_component::table::{Column, DataTable, TableDelegate, TableEvent, TableState};
@@ -22,14 +23,40 @@ fn time_label(time: jiff::Timestamp) -> String {
         .to_string()
 }
 
+fn is_finale(episode: u32, total: Option<u32>) -> bool {
+    episode > 0 && total == Some(episode)
+}
+
+fn progress(episode: u32, total: Option<u32>) -> (String, bool) {
+    let finale = is_finale(episode, total);
+    let prefix = if finale { "✓ " } else { "" };
+    let count = total
+        .filter(|&n| n > 0)
+        .map_or_else(|| "?".into(), |n| n.to_string());
+    (format!("{prefix}{episode} / {count}"), finale)
+}
+
 pub struct HistoryDelegate {
+    finales_only: bool,
+    finale_count: usize,
     model: Entity<Model>,
     rows: Vec<HistoryItem>,
 }
 
 impl HistoryDelegate {
     fn rebuild(&mut self, cx: &App) {
-        let mut rows = self.model.read(cx).state().history.clone();
+        let state = self.model.read(cx).state();
+        let mut rows = state.history.clone();
+        self.finale_count = 0;
+        rows.retain(|item| {
+            let total = state
+                .anime
+                .get(&item.anime_id)
+                .and_then(|a| a.episode_count);
+            let finale = is_finale(item.episode, total);
+            self.finale_count += usize::from(finale);
+            !self.finales_only || finale
+        });
         // Ids grow with every insert, so they order items that share a time.
         rows.sort_by_key(|item| std::cmp::Reverse((item.time, item.id)));
         self.rows = rows;
@@ -38,7 +65,7 @@ impl HistoryDelegate {
 
 impl TableDelegate for HistoryDelegate {
     fn columns_count(&self, _: &App) -> usize {
-        3
+        4
     }
 
     fn rows_count(&self, _: &App) -> usize {
@@ -47,8 +74,9 @@ impl TableDelegate for HistoryDelegate {
 
     fn column(&self, col_ix: usize, _: &App) -> Column {
         match col_ix {
-            0 => Column::new("title", t!("history-column-title")).width(gpui::px(360.)),
-            1 => Column::new("details", t!("history-column-details")).width(gpui::px(225.)),
+            0 => Column::new("title", t!("history-column-title")).width(gpui::px(280.)),
+            1 => Column::new("progress", t!("column-progress")).width(gpui::px(120.)),
+            2 => Column::new("details", t!("history-column-details")).width(gpui::px(225.)),
             _ => Column::new("time", t!("history-column-time")).width(gpui::px(160.)),
         }
     }
@@ -60,6 +88,28 @@ impl TableDelegate for HistoryDelegate {
         _: &mut Window,
         cx: &mut Context<TableState<Self>>,
     ) -> impl IntoElement {
+        if col_ix == 1
+            && let Some(item) = self.rows.get(row_ix)
+        {
+            // The list may have advanced since this history entry was recorded.
+            let total = self
+                .model
+                .read(cx)
+                .state()
+                .anime
+                .get(&item.anime_id)
+                .and_then(|a| a.episode_count)
+                .filter(|&n| n > 0);
+            let (label, finale) = progress(item.episode, total);
+            return v_flex()
+                .w_full()
+                .text_xs()
+                .when(finale, |cell| cell.text_color(crate::ui::style::accent(cx)))
+                .child(label)
+                .when_some(total, |cell, n| {
+                    cell.child(widgets::progress_bar(item.episode as f32 / n as f32, cx))
+                });
+        }
         div()
             .truncate()
             .child(self.cell_label(row_ix, col_ix, cx).unwrap_or_default())
@@ -70,6 +120,9 @@ impl TableDelegate for HistoryDelegate {
         _: &mut Window,
         cx: &mut Context<TableState<Self>>,
     ) -> impl IntoElement {
+        if self.finales_only {
+            return div().child(t!("history-no-finales")).into_any_element();
+        }
         widgets::empty_state(
             AppIcon::Clock,
             t!("history-empty"),
@@ -77,13 +130,24 @@ impl TableDelegate for HistoryDelegate {
             None,
             cx,
         )
+        .into_any_element()
     }
 
     fn cell_label(&self, row_ix: usize, col_ix: usize, cx: &App) -> Option<SharedString> {
         let item = self.rows.get(row_ix)?;
         let text = match col_ix {
             0 => self.model.read(cx).state().title(item.anime_id),
-            1 => match item.previous {
+            1 => {
+                let total = self
+                    .model
+                    .read(cx)
+                    .state()
+                    .anime
+                    .get(&item.anime_id)
+                    .and_then(|a| a.episode_count);
+                progress(item.episode, total).0
+            }
+            2 => match item.previous {
                 Some(before) => {
                     let source = item.player.as_ref().map_or_else(
                         || t!("history-manual"),
@@ -233,6 +297,8 @@ impl HistoryPage {
     pub fn new(model: Entity<Model>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let history = cx.new(|cx| {
             let delegate = HistoryDelegate {
+                finales_only: false,
+                finale_count: 0,
                 model: model.clone(),
                 rows: Vec::new(),
             };
@@ -320,7 +386,7 @@ impl HistoryPage {
 fn heading(
     title: String,
     count: usize,
-    button: Button,
+    button: impl IntoElement,
     cx: &mut Context<HistoryPage>,
 ) -> impl IntoElement {
     h_flex()
@@ -338,7 +404,33 @@ fn heading(
 
 impl Render for HistoryPage {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let history_count = self.history.read(cx).delegate().rows.len();
+        let delegate = self.history.read(cx).delegate();
+        let history_count = self.model.read(cx).state().history.len();
+        let filters = h_flex().gap_1().children(
+            [
+                ("all-history", false, t!("chip-all")),
+                (
+                    "finales",
+                    true,
+                    format!("{} · {}", t!("history-finales"), delegate.finale_count),
+                ),
+            ]
+            .into_iter()
+            .map(|(id, only, label)| {
+                widgets::chip(label, delegate.finales_only == only, cx)
+                    .id(id)
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.history.update(cx, |table, cx| {
+                            table.clear_selection(cx);
+                            table.delegate_mut().finales_only = only;
+                            table.delegate_mut().rebuild(cx);
+                            cx.notify();
+                        });
+                        cx.notify();
+                    }))
+            }),
+        );
         let queue_count = self.queue.read(cx).delegate().rows.len();
         // A local list never queues anything.
         let local = self.model.read(cx).state().is_local();
@@ -384,7 +476,7 @@ impl Render for HistoryPage {
             .child(heading(
                 t!("history-title"),
                 history_count,
-                clear_history,
+                filters.child(clear_history),
                 cx,
             ))
             .when_some(action, |page, (label, button)| {
@@ -411,4 +503,13 @@ impl Render for HistoryPage {
                     )
             })
     }
+}
+
+#[test]
+fn history_progress_marks_only_the_known_last_episode() {
+    assert_eq!(progress(11, Some(12)), ("11 / 12".into(), false));
+    assert_eq!(progress(12, Some(12)), ("✓ 12 / 12".into(), true));
+    assert_eq!(progress(13, Some(12)), ("13 / 12".into(), false));
+    assert_eq!(progress(5, None), ("5 / ?".into(), false));
+    assert_eq!(progress(0, Some(0)), ("0 / ?".into(), false));
 }
