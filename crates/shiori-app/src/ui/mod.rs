@@ -66,7 +66,12 @@ gpui::actions!(
 /// The main window while it is open. Closing it to the tray drops it; it
 /// is opened again from the tray or by a second start of the app.
 #[derive(Default)]
-struct MainWindowHandle(Option<WindowHandle<Root>>);
+struct MainWindowHandle {
+    handle: Option<WindowHandle<Root>>,
+    pending: Vec<WindowReady>,
+}
+
+type WindowReady = Box<dyn FnOnce(Option<WindowHandle<Root>>, &mut App)>;
 
 impl gpui::Global for MainWindowHandle {}
 
@@ -168,7 +173,7 @@ pub fn run(startup: Startup, instance: Option<UnboundedReceiver<Request>>) -> Re
             cx.spawn(async move |cx| {
                 while let Some(Request::Show) = requests.recv().await {
                     let model = model.clone();
-                    cx.update(|cx| show_main_window(&model, cx));
+                    cx.update(|cx| show_main_window(&model, cx, |_, _| {}));
                 }
             })
             .detach();
@@ -180,28 +185,30 @@ pub fn run(startup: Startup, instance: Option<UnboundedReceiver<Request>>) -> Re
         start_episode_notices(&model, cx);
 
         tracing::debug!("Opening the main window");
-        let Some(main_window) = show_main_window(&model, cx) else {
-            cx.quit();
-            return;
-        };
-        if list_location::should_ask(model.read(cx)) {
-            // Asked instead of the start-up sync, which would only say that
-            // no account is set up.
-            let model = model.clone();
-            let _ = main_window.update(cx, |_, window, cx| {
-                window.defer(cx, move |window, cx| {
-                    list_location::ask_first(&model, window, cx)
-                })
-            });
-            return;
-        }
-        // Start-up sync, when there is an account to sync with. A local
-        // list's start-up refresh runs quietly from start_refreshing; going
-        // through Synchronize would make it the loud, everything-at-once one.
-        model.update(cx, |model, cx| {
-            if model.state().settings.sync_enabled && !model.state().is_local() {
-                model.synchronize(cx);
+        show_main_window(&model.clone(), cx, move |handle, cx| {
+            let Some(main_window) = handle else {
+                cx.quit();
+                return;
+            };
+            if list_location::should_ask(model.read(cx)) {
+                // Asked instead of the start-up sync, which would only say that
+                // no account is set up.
+                let model = model.clone();
+                let _ = main_window.update(cx, |_, window, cx| {
+                    window.defer(cx, move |window, cx| {
+                        list_location::ask_first(&model, window, cx)
+                    })
+                });
+                return;
             }
+            // Start-up sync, when there is an account to sync with. A local
+            // list's start-up refresh runs quietly from start_refreshing; going
+            // through Synchronize would make it the loud, everything-at-once one.
+            model.update(cx, |model, cx| {
+                if model.state().settings.sync_enabled && !model.state().is_local() {
+                    model.synchronize(cx);
+                }
+            });
         });
     });
     Ok(())
@@ -210,32 +217,43 @@ pub fn run(startup: Startup, instance: Option<UnboundedReceiver<Request>>) -> Re
 fn on_tray_command(command: TrayCommand, model: &Entity<Model>, cx: &mut App) {
     match command {
         TrayCommand::Show => {
-            show_main_window(model, cx);
+            show_main_window(model, cx, |_, _| {});
         }
         TrayCommand::Synchronize => model.update(cx, |model, cx| model.synchronize(cx)),
         TrayCommand::ToggleDetection => model.update(cx, |model, cx| {
             model.toggle_setting(|s| s.detection_enabled = !s.detection_enabled, cx)
         }),
         TrayCommand::Settings => {
-            if let Some(handle) = show_main_window(model, cx) {
-                let model = model.clone();
+            let settings_model = model.clone();
+            show_main_window(model, cx, move |handle, cx| {
+                let Some(handle) = handle else { return };
                 let _ = handle.update(cx, |_, window, cx| {
-                    pages::settings::open(&model, window, cx)
+                    pages::settings::open(&settings_model, window, cx)
                 });
-            }
+            });
         }
         TrayCommand::Exit => cx.quit(),
     }
 }
 
 /// Raises the main window, opening it again if it was closed.
-fn show_main_window(model: &Entity<Model>, cx: &mut App) -> Option<WindowHandle<Root>> {
-    if let Some(handle) = cx.try_global::<MainWindowHandle>().and_then(|h| h.0)
+fn show_main_window(
+    model: &Entity<Model>,
+    cx: &mut App,
+    ready: impl FnOnce(Option<WindowHandle<Root>>, &mut App) + 'static,
+) {
+    if let Some(handle) = cx.try_global::<MainWindowHandle>().and_then(|h| h.handle)
         && handle
             .update(cx, |_, window, _| window.activate_window())
             .is_ok()
     {
-        return Some(handle);
+        return ready(Some(handle), cx);
+    }
+    // Tray and second-instance requests can arrive before GPUI finishes opening.
+    let state = cx.default_global::<MainWindowHandle>();
+    state.pending.push(Box::new(ready));
+    if state.pending.len() > 1 {
+        return;
     }
     let geometry = model.read(cx).session.main_window;
     let options = WindowOptions {
@@ -246,23 +264,33 @@ fn show_main_window(model: &Entity<Model>, cx: &mut App) -> Option<WindowHandle<
         icon: style::window_icon(),
         ..WindowOptions::default()
     };
-    let opened = cx.open_window(options, |window, cx| {
+    let model = model.clone();
+    let opened = cx.open_window(options, move |window, cx| {
         apply_color_scheme(model.read(cx).state().settings.color_scheme, window, cx);
         window.set_window_title("Shiori");
         let view = cx.new(|cx| MainWindow::new(model.clone(), window, cx));
         cx.new(|cx| Root::new(view, window, cx))
     });
-    match opened {
-        Ok(handle) => {
-            tracing::debug!("Main window opened");
-            cx.set_global(MainWindowHandle(Some(handle)));
-            Some(handle)
-        }
-        Err(error) => {
-            tracing::error!("Could not open the main window: {error:#}");
-            None
-        }
-    }
+    cx.spawn(async move |cx| {
+        let handle = match opened.await {
+            Ok(handle) => {
+                tracing::debug!("Main window opened");
+                Some(handle)
+            }
+            Err(error) => {
+                tracing::error!("Could not open the main window: {error:#}");
+                None
+            }
+        };
+        cx.update(|cx| {
+            let state = cx.global_mut::<MainWindowHandle>();
+            state.handle = handle;
+            for ready in std::mem::take(&mut state.pending) {
+                ready(handle, cx);
+            }
+        });
+    })
+    .detach();
 }
 
 /// Light, dark, or whatever the system uses.
@@ -392,7 +420,7 @@ fn start_tracking(model: &Entity<Model>, cx: &mut App) {
             // In the main window the now playing bar already asks.
             let active = cx
                 .try_global::<MainWindowHandle>()
-                .and_then(|h| h.0)
+                .and_then(|h| h.handle)
                 .and_then(|handle| handle.is_active(cx))
                 .unwrap_or(false);
             if active {

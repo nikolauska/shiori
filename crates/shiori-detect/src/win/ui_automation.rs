@@ -55,7 +55,7 @@ impl Automation {
             let mut page = Page {
                 title: window
                     .CurrentName()
-                    .map(|s| s.to_string())
+                    .map(|s| s.display().to_string())
                     .unwrap_or_default(),
                 ..Page::default()
             };
@@ -119,7 +119,7 @@ unsafe fn visit(element: &IUIAutomationElement, page: &mut Page) -> bool {
             }
             k if k == UIA_TabItemControlTypeId => {
                 if let Ok(name) = element.CurrentName() {
-                    page.tabs.push(name.to_string());
+                    page.tabs.push(name.display().to_string());
                 }
                 false
             }
@@ -167,6 +167,6 @@ unsafe fn value(element: &IUIAutomationElement) -> Option<String> {
     unsafe {
         let pattern: IUIAutomationValuePattern =
             element.GetCurrentPatternAs(UIA_ValuePatternId).ok()?;
-        Some(pattern.CurrentValue().ok()?.to_string())
+        Some(pattern.CurrentValue().ok()?.display().to_string())
     }
 }
