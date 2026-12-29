@@ -881,3 +881,25 @@ link-forget-file = Forget file match
 history-manual = Manual
 history-player = Tracked via { $player }
 history-redo = Redo
+
+## Seasonal charts
+
+seasons = Seasons
+season-wide = Wide
+season-shortlist = Shortlist
+season-maybe = Maybe
+season-browse = Still browsing
+season-filters = Filters
+season-genres = Genres · Click once to include, twice to exclude
+season-new = New series
+season-sequels = Sequels
+season-followed = Watched previous season
+season-popular = Popularity
+season-trending = Trending
+season-average = Average score
+season-premiere = Premiere date
+season-favorites = Favorites
+season-library = In list
+season-unknown = Date pending
+season-any-series = All series
+season-any-list = Any list status

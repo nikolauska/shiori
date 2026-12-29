@@ -880,3 +880,25 @@ link-forget-file = Unohda tiedoston yhdistäminen
 history-manual = Käsin
 history-player = Seuranta ({ $player })
 history-redo = Tee uudelleen
+
+## Seasonal charts
+
+seasons = Kaudet
+season-wide = Leveä
+season-shortlist = Valinnat
+season-maybe = Ehkä
+season-browse = Muut sarjat
+season-filters = Suodattimet
+season-genres = Genret · Valitse yhdellä napsautuksella, sulje pois kahdella
+season-new = Uudet sarjat
+season-sequels = Jatko-osat
+season-followed = Edellinen kausi katsottu
+season-popular = Suosio
+season-trending = Nousussa
+season-average = Keskiarvo
+season-premiere = Ensi-ilta
+season-favorites = Suosikit
+season-library = Listalla
+season-unknown = Päivä avoinna
+season-any-series = Kaikki sarjat
+season-any-list = Kaikki listatilat

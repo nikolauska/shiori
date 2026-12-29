@@ -6,6 +6,7 @@ pub mod library;
 mod library_groups;
 mod list;
 mod search;
+mod seasons;
 pub mod settings;
 mod stats;
 
@@ -32,6 +33,7 @@ pub enum Page {
     History,
     Statistics,
     Library,
+    Seasons,
     /// One anime filling the page, when the inspector does not fit beside
     /// the list or is hidden.
     Anime(AnimeId),
@@ -43,6 +45,7 @@ pub struct Pages {
     pub history: Entity<HistoryPage>,
     pub library: Entity<LibraryPage>,
     pub search: Entity<SearchPage>,
+    pub seasons: Entity<seasons::Seasons>,
     pub stats: Entity<StatsPage>,
 }
 
@@ -54,6 +57,7 @@ impl Pages {
             history: cx.new(|cx| HistoryPage::new(model.clone(), window, cx)),
             library: cx.new(|cx| LibraryPage::new(model.clone(), window, cx)),
             search: cx.new(|cx| SearchPage::new(model.clone(), window, cx)),
+            seasons: cx.new(|cx| seasons::Seasons::new(model.clone(), cx)),
             stats: cx.new(|cx| StatsPage::new(model.clone(), window, cx)),
         }
     }
@@ -62,6 +66,7 @@ impl Pages {
         match page {
             Page::AnimeList(_) => self.list.clone().into_any_element(),
             Page::Search => self.search.clone().into_any_element(),
+            Page::Seasons => self.seasons.clone().into_any_element(),
             Page::Home => self.home.clone().into_any_element(),
             Page::History => self.history.clone().into_any_element(),
             Page::Statistics => self.stats.clone().into_any_element(),

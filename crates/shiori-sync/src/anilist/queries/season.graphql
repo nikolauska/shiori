@@ -1,0 +1,11 @@
+query ($season: MediaSeason!, $seasonYear: Int!, $page: Int!) {
+  Page(page: $page, perPage: 50) {
+    pageInfo { hasNextPage }
+    media(type: ANIME, season: $season, seasonYear: $seasonYear, sort: ID, isAdult: false) {
+      ...MediaFragment
+      trending
+      favourites
+      relations { edges { relationType node { id idMal type } } }
+    }
+  }
+}

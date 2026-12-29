@@ -70,6 +70,8 @@ pub struct Session {
     pub seen_episodes: std::collections::BTreeMap<String, u32>,
     /// Ids of completed anime whose "up next" sequel the user dismissed.
     pub dismissed_sequels: Vec<u32>,
+    /// Local bookmarks use AniList ids even when the list is on MyAnimeList.
+    pub season_maybe: Vec<u32>,
 }
 
 impl Session {
@@ -117,6 +119,7 @@ mod tests {
             },
             seen_episodes: [("21".to_owned(), 7)].into(),
             dismissed_sequels: vec![21],
+            season_maybe: vec![123],
         };
         session.save(&path).unwrap();
         assert_eq!(Session::load(&path).unwrap(), session);

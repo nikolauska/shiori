@@ -164,7 +164,10 @@ pub fn plain_text(html: &str) -> String {
 }
 
 pub fn season_label(date: FuzzyDate) -> String {
-    let season = Season::from_date(date);
+    season_name(Season::from_date(date))
+}
+
+pub fn season_name(season: Season) -> String {
     if !season.is_valid() {
         return String::new();
     }

@@ -51,7 +51,7 @@ pub struct MainWindow {
 
 impl MainWindow {
     pub fn new(model: Entity<Model>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let subscriptions = vec![
+        let mut subscriptions = vec![
             cx.observe(&model, |_, _, cx| cx.notify()),
             cx.subscribe_in(
                 &model,
@@ -98,6 +98,7 @@ impl MainWindow {
             }),
         ];
         let pages = pages::Pages::new(&model, window, cx);
+        subscriptions.push(cx.subscribe(&pages.seasons, |_, _, _: &(), cx| cx.notify()));
         let inspector = cx.new(|cx| Inspector::new(model.clone(), window, cx));
         // A release found while the window was closed to the tray. Deferred,
         // since notifications go to the window's root, which is set up after
@@ -182,6 +183,7 @@ impl MainWindow {
             Some(Page::AnimeList(None)) => t!("main-list").into(),
             Some(Page::History) => t!("history-title").into(),
             Some(Page::Statistics) => t!("stats-title").into(),
+            Some(Page::Seasons) => t!("seasons").into(),
             Some(Page::Library) => t!("library-title").into(),
             Some(Page::Anime(_)) | None => t!("shortcut-back").into(),
         }
@@ -210,6 +212,9 @@ impl MainWindow {
     }
 
     fn show(&mut self, cx: &mut Context<Self>) {
+        if self.page == Page::Seasons {
+            self.pages.seasons.update(cx, |page, cx| page.show(cx));
+        }
         if self.page == Page::Library {
             self.model
                 .update(cx, |model, cx| model.scan_library_once(cx));
@@ -706,6 +711,14 @@ impl MainWindow {
                 None,
                 cx,
             ))
+            .child(item(
+                "seasons",
+                Icon::new(IconName::LayoutDashboard),
+                t!("seasons").into(),
+                Page::Seasons,
+                None,
+                cx,
+            ))
             .child(
                 div()
                     .px_2()
@@ -846,7 +859,8 @@ impl MainWindow {
 
 impl Render for MainWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let beside = self.inspector_beside(window, cx);
+        let beside = self.inspector_beside(window, cx)
+            && (self.page != Page::Seasons || self.pages.seasons.read(cx).details());
         // A full page of an anime only makes sense while it cannot be shown
         // beside the list; once it can, go back to where the user was.
         let page = match self.page {

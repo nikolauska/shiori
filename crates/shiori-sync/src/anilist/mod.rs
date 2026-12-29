@@ -1,6 +1,8 @@
 //! AniList, through its GraphQL API.
 
 mod json;
+mod season;
+pub use season::SeasonItem;
 pub mod score;
 
 use jiff::Timestamp;
